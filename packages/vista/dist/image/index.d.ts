@@ -1,5 +1,5 @@
 import React from 'react';
-import { ImageProps } from './get-img-props';
+import { getImgProps, getImageProps, ImageProps } from './get-img-props';
 export type EnhancedImageProps = ImageProps;
 export declare const Image: React.ForwardRefExoticComponent<React.ImgHTMLAttributes<HTMLImageElement> & {
     src: string;
@@ -18,4 +18,6 @@ export declare const Image: React.ForwardRefExoticComponent<React.ImgHTMLAttribu
         naturalHeight: number;
     }) => void;
 } & React.RefAttributes<HTMLImageElement>>;
+export { getImgProps, getImageProps };
+export type { ImageProps };
 export default Image;

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { getImgProps, type ImageProps } from './get-img-props';
+import { getImgProps, getImageProps, type ImageProps } from './get-img-props';
 import { resolveRuntimeImageConfig } from './image-config';
 import { defaultLoader } from './image-loader';
 
@@ -22,5 +22,8 @@ export function Image(props: EnhancedImageProps): React.ReactElement {
     />
   );
 }
+
+export { getImgProps, getImageProps };
+export type { ImageProps };
 
 export default Image;

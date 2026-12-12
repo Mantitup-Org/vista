@@ -330,8 +330,13 @@ export async function buildClient(
   const structureConfig = resolveStructureValidationConfig(vistaConfig);
   const cacheComponentsConfig = resolveCacheComponentsConfig(vistaConfig);
   const deployConfig = resolveDeployConfig(vistaConfig);
+  // Static hosts (Cloudflare Pages, Netlify) have no /_vista/image optimizer. Fold that into the
+  // build-time flag so the client bundle (which only sees inlined env keys) matches SSR output.
   const imagesUnoptimized =
-    vistaConfig.images?.unoptimized === true || deployConfig.output === 'static';
+    vistaConfig.images?.unoptimized === true ||
+    deployConfig.output === 'static' ||
+    process.env.CF_PAGES === '1' ||
+    process.env.NETLIFY === 'true';
   if (imagesUnoptimized) {
     process.env.VISTA_IMAGES_UNOPTIMIZED = '1';
   }

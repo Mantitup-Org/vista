@@ -73,15 +73,62 @@ test('Link source handles same-page hash and download navigation checks', () => 
     'Link must bypass preventDefault when download attribute is present'
   );
 
-  // Verify same-page hash detection
+  // Verify same-page hash detection (normalized, so /docs/ and /docs#x match)
   assert(
-    source.includes("targetHash !== undefined && (targetBase === '' || targetBase === pathname)"),
+    source.includes("comparablePath(targetBase) === pathname"),
     'Link must allow native scroll for same-page hash links'
   );
 
   // Verify query/hash-aware active state comparison
   assert(
-    source.includes("targetPath.split(/[?#]/)[0]"),
-    'Link must compare base pathname for active state matching'
+    source.includes('comparablePath(targetPath)'),
+    'Link must compare normalized base pathname for active state matching'
   );
+});
+
+const { formatUrl, comparablePath } = require('../../dist/client/link.js');
+const { RSCRouterContext } = require('../../dist/client/rsc-router.js');
+
+test('formatUrl accepts Next.js-style URL objects', () => {
+  assert.equal(
+    formatUrl({ pathname: '/blog', query: { id: 1, tag: ['a', 'b'], empty: undefined }, hash: 'top' }),
+    '/blog?id=1&tag=a&tag=b#top'
+  );
+  assert.equal(formatUrl({ pathname: '/search', search: '?q=vista' }), '/search?q=vista');
+});
+
+test('formatUrl places query parameters before an existing #hash', () => {
+  assert.equal(formatUrl({ href: '/docs#install', query: { v: '2' } }), '/docs?v=2#install');
+  assert.equal(formatUrl({ href: '/docs?a=1', query: { b: '2' }, hash: '#x' }), '/docs?a=1&b=2#x');
+});
+
+test('comparablePath ignores trailing slashes, query, hash and same-origin hosts', () => {
+  assert.equal(comparablePath('/docs/'), '/docs');
+  assert.equal(comparablePath('/docs/react-app/?tab=1#intro'), '/docs/react-app');
+  assert.equal(comparablePath('/'), '/');
+  assert.equal(comparablePath('https://example.com/docs/'), '/docs');
+});
+
+test('Link with legacyBehavior renders the child anchor instead of nesting anchors', () => {
+  const html = ReactDOMServer.renderToString(
+    React.createElement(
+      Link,
+      { href: '/about', legacyBehavior: true },
+      React.createElement('a', { className: 'nav' }, 'About')
+    )
+  );
+  assert.equal((html.match(/<a\b/g) || []).length, 1, html);
+  assert(html.includes('href="/about"'));
+  assert(html.includes('class="nav"'));
+});
+
+test('useIsActive reads the RSC router pathname and tolerates trailing slashes', () => {
+  function Probe() {
+    return React.createElement('span', null, useIsActive('/docs') ? 'active' : 'inactive');
+  }
+  const router = { pathname: '/docs/', searchParams: new URLSearchParams(), push() {}, replace() {}, back() {}, forward() {}, prefetch() {}, refresh() {}, isPending: false };
+  const html = ReactDOMServer.renderToString(
+    React.createElement(RSCRouterContext.Provider, { value: router }, React.createElement(Probe))
+  );
+  assert(html.includes('>active<'), html);
 });

@@ -17,12 +17,21 @@ export const imageConfigDefault = {
   unoptimized: false,
 };
 
+/** Read an env flag without assuming a `process` global (browser bundles). */
+function readEnv(read: () => string | undefined): string | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
 function envDisablesImageOptimization(): boolean {
   return (
-    process.env.VISTA_IMAGES_UNOPTIMIZED === '1' ||
-    process.env.VISTA_DEPLOY_OUTPUT === 'static' ||
-    process.env.CF_PAGES === '1' ||
-    process.env.NETLIFY === 'true'
+    readEnv(() => process.env.VISTA_IMAGES_UNOPTIMIZED) === '1' ||
+    readEnv(() => process.env.VISTA_DEPLOY_OUTPUT) === 'static' ||
+    readEnv(() => process.env.CF_PAGES) === '1' ||
+    readEnv(() => process.env.NETLIFY) === 'true'
   );
 }
 

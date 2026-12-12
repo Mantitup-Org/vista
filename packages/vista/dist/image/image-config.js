@@ -19,11 +19,20 @@ exports.imageConfigDefault = {
     remotePatterns: [],
     unoptimized: false,
 };
+/** Read an env flag without assuming a `process` global (browser bundles). */
+function readEnv(read) {
+    try {
+        return read();
+    }
+    catch {
+        return undefined;
+    }
+}
 function envDisablesImageOptimization() {
-    return (process.env.VISTA_IMAGES_UNOPTIMIZED === '1' ||
-        process.env.VISTA_DEPLOY_OUTPUT === 'static' ||
-        process.env.CF_PAGES === '1' ||
-        process.env.NETLIFY === 'true');
+    return (readEnv(() => process.env.VISTA_IMAGES_UNOPTIMIZED) === '1' ||
+        readEnv(() => process.env.VISTA_DEPLOY_OUTPUT) === 'static' ||
+        readEnv(() => process.env.CF_PAGES) === '1' ||
+        readEnv(() => process.env.NETLIFY) === 'true');
 }
 /** Merge defaults with build-time env (`VISTA_IMAGES_UNOPTIMIZED`, static deploy). */
 function resolveRuntimeImageConfig(overrides) {

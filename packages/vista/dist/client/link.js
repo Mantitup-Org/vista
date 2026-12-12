@@ -34,28 +34,82 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.useIsActive = exports.useLinkStatus = exports.Link = void 0;
+exports.useIsActive = exports.useLinkStatus = exports.Link = exports.formatUrl = void 0;
+exports.comparablePath = comparablePath;
 const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = __importStar(require("react"));
 const router_1 = require("./router");
 const rsc_router_1 = require("./rsc-router");
-// Normalize href (string or object) to string
+function queryToString(query) {
+    if (!query)
+        return '';
+    if (typeof query === 'string')
+        return query.replace(/^\?/, '');
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+        if (value === undefined || value === null)
+            continue;
+        if (Array.isArray(value)) {
+            for (const item of value)
+                params.append(key, String(item));
+        }
+        else {
+            params.append(key, String(value));
+        }
+    }
+    return params.toString();
+}
+/**
+ * Normalize href (string or URL object) to a string. Query parameters are always
+ * placed before the fragment, even when the base `href` already carries a `#hash`.
+ */
 const formatUrl = (url) => {
     if (typeof url === 'string')
         return url;
-    if (typeof url === 'object' && url !== null) {
-        let result = url.href || '';
-        if (url.query) {
-            const params = new URLSearchParams(url.query).toString();
-            result += (result.includes('?') ? '&' : '?') + params;
-        }
-        if (url.hash) {
-            result += url.hash.startsWith('#') ? url.hash : `#${url.hash}`;
-        }
-        return result;
+    if (typeof url !== 'object' || url === null)
+        return '';
+    let base = url.href ?? url.pathname ?? '';
+    let hash = '';
+    const hashIndex = base.indexOf('#');
+    if (hashIndex >= 0) {
+        hash = base.slice(hashIndex);
+        base = base.slice(0, hashIndex);
     }
-    return '';
+    const extra = url.query !== undefined ? queryToString(url.query) : (url.search || '').replace(/^\?/, '');
+    if (extra) {
+        base += (base.includes('?') ? '&' : '?') + extra;
+    }
+    if (url.hash) {
+        hash = url.hash.startsWith('#') ? url.hash : `#${url.hash}`;
+    }
+    return base + hash;
 };
+exports.formatUrl = formatUrl;
+/**
+ * Comparable pathname for a link target: same-origin absolute URLs are reduced to
+ * their path, query/hash are dropped and a trailing slash is ignored (static hosts
+ * such as Cloudflare Pages redirect `/docs` to `/docs/`).
+ */
+function comparablePath(url) {
+    let path = url;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    if (origin && path.startsWith(origin)) {
+        path = path.slice(origin.length);
+    }
+    else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
+        // Absolute URL on another origin (or unknown origin during SSR): keep path only.
+        try {
+            path = new URL(path).pathname;
+        }
+        catch {
+            return path;
+        }
+    }
+    path = path.split(/[?#]/)[0] || '/';
+    if (!path.startsWith('/'))
+        path = `/${path}`;
+    return path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
+}
 // Set of URLs that have been prefetched
 const prefetchedUrls = new Set();
 // Prefetch a URL by creating a hidden link element
@@ -121,10 +175,13 @@ exports.Link = react_1.default.forwardRef(({ href, as, replace, scroll = true, s
     const rscRouter = (0, rsc_router_1.useRSCRouter)();
     const legacyRouter = (0, react_1.useContext)(router_1.RouterContext);
     const fallbackPathname = (0, router_1.usePathname)();
-    const pathname = rscRouter?.pathname ?? legacyRouter?.pathname ?? fallbackPathname;
+    const rawPathname = rscRouter?.pathname ??
+        legacyRouter?.pathname ??
+        (fallbackPathname || (typeof window !== 'undefined' ? window.location.pathname : ''));
+    const pathname = (0, react_1.useMemo)(() => (rawPathname ? comparablePath(rawPathname) : ''), [rawPathname]);
     const linkRef = (0, react_1.useRef)(null);
-    const targetPath = formatUrl(as || href);
-    const targetPathname = (0, react_1.useMemo)(() => targetPath.split(/[?#]/)[0] || '/', [targetPath]);
+    const targetPath = (0, exports.formatUrl)(as || href);
+    const targetPathname = (0, react_1.useMemo)(() => comparablePath(targetPath), [targetPath]);
     const [isActive, setIsActive] = (0, react_1.useState)(false);
     const internal = (0, react_1.useMemo)(() => isInternalUrl(targetPath), [targetPath]);
     const prefetchBehavior = (0, react_1.useMemo)(() => resolvePrefetchBehavior(prefetch), [prefetch]);
@@ -225,9 +282,15 @@ exports.Link = react_1.default.forwardRef(({ href, as, replace, scroll = true, s
         if (!internal)
             return; // external / mailto / tel
         // Same-page hash navigation: allow native anchor scrolling without Flight RSC refetch
-        const [targetBase, targetHash] = targetPath.split('#');
-        if (targetHash !== undefined && (targetBase === '' || targetBase === pathname)) {
-            return;
+        const hashIndex = targetPath.indexOf('#');
+        if (hashIndex >= 0) {
+            const targetBase = targetPath.slice(0, hashIndex);
+            const currentSearch = typeof window !== 'undefined' ? window.location.search : '';
+            const baseSearch = targetBase.includes('?') ? targetBase.slice(targetBase.indexOf('?')) : '';
+            if (targetBase === '' ||
+                (comparablePath(targetBase) === pathname && (baseSearch === '' || baseSearch === currentSearch))) {
+                return;
+            }
         }
         if (!rscRouter && !legacyRouter)
             return; // No router provider -> allow native navigation
@@ -270,6 +333,32 @@ exports.Link = react_1.default.forwardRef(({ href, as, replace, scroll = true, s
         'data-active': isActive ? 'true' : undefined,
         'aria-current': isActive ? 'page' : undefined,
     };
+    // legacyBehavior: Next.js renders the single child element (usually an <a>) and
+    // injects href + handlers into it instead of wrapping it in another anchor.
+    if (legacyBehavior && react_1.default.isValidElement(children)) {
+        const child = children;
+        const childProps = child.props || {};
+        return react_1.default.cloneElement(child, {
+            ...dataProps,
+            href: childProps.href ?? targetPath,
+            ref: setRefs,
+            onClick: (e) => {
+                if (typeof childProps.onClick === 'function')
+                    childProps.onClick(e);
+                handleClick(e);
+            },
+            onMouseEnter: (e) => {
+                if (typeof childProps.onMouseEnter === 'function')
+                    childProps.onMouseEnter(e);
+                handleMouseEnter(e);
+            },
+            onTouchStart: (e) => {
+                if (typeof childProps.onTouchStart === 'function')
+                    childProps.onTouchStart(e);
+                handleTouchStart(e);
+            },
+        });
+    }
     return ((0, jsx_runtime_1.jsx)("a", { href: targetPath, onClick: handleClick, onMouseEnter: handleMouseEnter, onTouchStart: handleTouchStart, ref: setRefs, target: target, ...dataProps, ...props, children: children }));
 });
 exports.Link.displayName = 'Link';
@@ -289,9 +378,16 @@ exports.useLinkStatus = useLinkStatus;
  * Hook to check if a path is active
  */
 const useIsActive = (path) => {
-    const pathname = (0, router_1.usePathname)();
-    const basePath = path.split(/[?#]/)[0] || '/';
-    return pathname === basePath;
+    // Prefer the RSC router (the default runtime); the legacy router hook returns ''
+    // outside a legacy RouterContext, which made this always false in RSC mode.
+    const rscRouter = (0, rsc_router_1.useRSCRouter)();
+    const legacyPathname = (0, router_1.usePathname)();
+    const pathname = rscRouter?.pathname ||
+        legacyPathname ||
+        (typeof window !== 'undefined' ? window.location.pathname : '');
+    if (!pathname)
+        return false;
+    return comparablePath(pathname) === comparablePath(path);
 };
 exports.useIsActive = useIsActive;
 exports.default = exports.Link;

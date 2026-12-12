@@ -24,5 +24,11 @@ type ImgProps = React.ImgHTMLAttributes<HTMLImageElement> & {
     height?: number;
     srcSet?: string;
 };
-export declare function getImgProps(props: ImageProps, config: ImageConfigComplete, defaultLoader: ImageLoader): ImgProps;
+/** True when the build or host has no `/_vista/image` optimizer available. */
+export declare function isStaticImageHost(): boolean;
+export declare function getImgProps(props: ImageProps, config?: ImageConfigComplete, defaultLoader?: ImageLoader): ImgProps;
+/** Next.js-compatible name for `getImgProps` (art direction, CSS backgrounds). */
+export declare function getImageProps(props: ImageProps, config?: ImageConfigComplete, loader?: ImageLoader): {
+    props: ImgProps;
+};
 export {};
