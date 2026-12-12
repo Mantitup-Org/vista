@@ -37,6 +37,14 @@ function isStaticOnlyDeploy(ctx) {
                 return false;
             }
         }
+        // If no wrangler.toml exists and there is no Dockerfile or explicit standalone config,
+        // default to Cloudflare Pages (static CDN) if static pages exist and standalone server.js does not.
+        const standaloneServer = path_1.default.join(ctx.vistaDir, 'standalone', 'server.js');
+        const staticPagesDir = path_1.default.join(ctx.vistaDir, 'static', 'pages');
+        const hasDockerfile = fs_1.default.existsSync(path_1.default.join(ctx.cwd, 'Dockerfile'));
+        if (!hasDockerfile && !fs_1.default.existsSync(standaloneServer) && fs_1.default.existsSync(staticPagesDir)) {
+            return true;
+        }
     }
     return false;
 }
@@ -358,7 +366,7 @@ function packVercelFullRuntime(ctx) {
                 dest: '/_vista/static/$1',
             },
             { handle: 'filesystem' },
-            { src: '/(.*)', dest: '/' },
+            { src: '/(.*)', dest: `/${exports.VERCEL_SSR_FUNCTION_NAME}` },
         ],
     };
     fs_1.default.writeFileSync(path_1.default.join(outputDir, 'config.json'), JSON.stringify(config, null, 2));
