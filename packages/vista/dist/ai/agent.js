@@ -86,14 +86,22 @@ class Agent {
                 throw new Error('Agent execution aborted');
             }
             telemetry.recordStepStart(currentStep);
-            const stepResult = await this.model.generateText({
-                messages: conversationHistory,
-                systemPrompt,
-                tools: toolsList.length > 0 ? toolsList : undefined,
-                temperature: this.config.temperature,
-                maxTokens: this.config.maxTokens,
-                abortSignal,
-            });
+            let stepResult;
+            try {
+                stepResult = await this.model.generateText({
+                    messages: conversationHistory,
+                    systemPrompt,
+                    tools: toolsList.length > 0 ? toolsList : undefined,
+                    temperature: this.config.temperature,
+                    maxTokens: this.config.maxTokens,
+                    abortSignal,
+                });
+            }
+            catch (err) {
+                const errorObj = err instanceof Error ? err : new Error(String(err));
+                telemetry.recordError(errorObj);
+                throw errorObj;
+            }
             const stepRecord = {
                 stepNumber: currentStep,
                 prompt: [...conversationHistory],
