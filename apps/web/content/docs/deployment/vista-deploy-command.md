@@ -36,6 +36,8 @@ npm run deploy -- --target cloudflare --force
 
 Set `deploy.output: 'static'` on Vercel, Cloudflare, or Netlify for CDN-only pre-rendered sites.
 
+For standalone Vercel and Netlify deployments, Vista packages the generated Node handler and server as CommonJS. Apps using `"type": "module"` keep their own module settings in the bundled project snapshot. You can inspect both packages locally with `--dry-run`.
+
 ## Command Options
 
 ```bash

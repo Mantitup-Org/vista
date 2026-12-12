@@ -2,7 +2,13 @@ import fs from 'fs';
 import path from 'path';
 
 import type { DeployContext } from './types';
-import { copyDirectoryRecursive, copyStaticHostAssets, ensureDir, writeFileIfAllowed } from './utils';
+import {
+  copyDirectoryRecursive,
+  copyStaticHostAssets,
+  ensureDir,
+  readJsonSafe,
+  writeFileIfAllowed,
+} from './utils';
 
 export function isStaticOnlyDeploy(ctx: DeployContext): boolean {
   if (ctx.deployConfig.output === 'static') {
@@ -53,7 +59,15 @@ export function packRuntimeNodeModules(cwd: string, destDir: string): void {
   }
   const packageJson = path.join(cwd, 'package.json');
   if (fs.existsSync(packageJson)) {
-    fs.copyFileSync(packageJson, path.join(destDir, 'package.json'));
+    const target = path.join(destDir, 'package.json');
+    const manifest = readJsonSafe<{ type?: string }>(packageJson);
+    // The function handler and standalone/server.js use CommonJS. The app snapshot
+    // under standalone/project keeps its own package.json and module type.
+    if (manifest?.type === 'module') {
+      fs.writeFileSync(target, JSON.stringify({ ...manifest, type: 'commonjs' }, null, 2) + '\n');
+    } else {
+      fs.copyFileSync(packageJson, target);
+    }
   }
 }
 

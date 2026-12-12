@@ -62,7 +62,16 @@ function packRuntimeNodeModules(cwd, destDir) {
     }
     const packageJson = path_1.default.join(cwd, 'package.json');
     if (fs_1.default.existsSync(packageJson)) {
-        fs_1.default.copyFileSync(packageJson, path_1.default.join(destDir, 'package.json'));
+        const target = path_1.default.join(destDir, 'package.json');
+        const manifest = (0, utils_1.readJsonSafe)(packageJson);
+        // The function handler and standalone/server.js use CommonJS. The app snapshot
+        // under standalone/project keeps its own package.json and module type.
+        if (manifest?.type === 'module') {
+            fs_1.default.writeFileSync(target, JSON.stringify({ ...manifest, type: 'commonjs' }, null, 2) + '\n');
+        }
+        else {
+            fs_1.default.copyFileSync(packageJson, target);
+        }
     }
 }
 exports.VERCEL_SSR_FUNCTION_NAME = 'index';
