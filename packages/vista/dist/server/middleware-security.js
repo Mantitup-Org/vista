@@ -108,6 +108,7 @@ function cors(options = {}) {
         const requestOrigin = request.headers.get('origin');
         if (origin === '*') {
             if (options.credentials) {
+                // When credentials: true, wildcard '*' is invalid per CORS spec; reflect caller Origin and add Vary: Origin (#137)
                 if (requestOrigin) {
                     headers.set('Access-Control-Allow-Origin', requestOrigin);
                     headers.set('Vary', 'Origin');
@@ -204,4 +205,3 @@ function chain(middlewares) {
         return dispatch(0);
     };
 }
-

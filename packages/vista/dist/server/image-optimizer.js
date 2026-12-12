@@ -17,9 +17,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createImageHandler = createImageHandler;
 exports.fetchRemoteImage = fetchRemoteImage;
 exports.isAllowedRemoteUrl = isAllowedRemoteUrl;
+exports.createImageHandler = createImageHandler;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const http_1 = __importDefault(require("http"));
@@ -116,7 +116,9 @@ function fetchRemoteImage(url, config, maxRedirects = 5) {
                     reject(new Error(`Redirect target not allowed by image configuration: ${redirectUrl}`));
                     return;
                 }
-                fetchRemoteImage(redirectUrl, config, maxRedirects - 1).then(resolve).catch(reject);
+                fetchRemoteImage(redirectUrl, config, maxRedirects - 1)
+                    .then(resolve)
+                    .catch(reject);
                 return;
             }
             if (response.statusCode && response.statusCode !== 200) {
@@ -155,7 +157,9 @@ function isAllowedRemoteUrl(url, config) {
         if (config.remotePatterns.length > 0) {
             for (const pattern of config.remotePatterns) {
                 const hostMatch = pattern.hostname
-                    ? new RegExp(`^${pattern.hostname.replace(/[\\^$.+?()[\]{}|]/g, '\\$&').replace(/\*/g, '.*')}$`).test(parsed.hostname)
+                    ? new RegExp(`^${pattern.hostname
+                        .replace(/[\\^$.+?()[\]{}|]/g, '\\$&')
+                        .replace(/\*/g, '.*')}$`).test(parsed.hostname)
                     : true;
                 const protocolMatch = pattern.protocol ? parsed.protocol === `${pattern.protocol}:` : true;
                 const portMatch = pattern.port ? parsed.port === String(pattern.port) : true;
