@@ -1,10 +1,12 @@
 'use client';
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Image = void 0;
+exports.getImageProps = exports.getImgProps = exports.Image = void 0;
 const jsx_runtime_1 = require("react/jsx-runtime");
 const react_1 = require("react");
 const get_img_props_1 = require("./get-img-props");
+Object.defineProperty(exports, "getImgProps", { enumerable: true, get: function () { return get_img_props_1.getImgProps; } });
+Object.defineProperty(exports, "getImageProps", { enumerable: true, get: function () { return get_img_props_1.getImageProps; } });
 const image_config_1 = require("./image-config");
 const image_loader_1 = require("./image-loader");
 // Blur placeholder styles
@@ -25,7 +27,7 @@ const wrapperStyle = {
     overflow: 'hidden',
 };
 exports.Image = (0, react_1.forwardRef)((props, ref) => {
-    const { placeholder, blurDataURL, onLoadingComplete, onError, priority, ...restProps } = props;
+    const { placeholder, blurDataURL, fill, onLoadingComplete, onError, priority, ...restProps } = props;
     const [isLoaded, setIsLoaded] = (0, react_1.useState)(false);
     const [useDirectSrc, setUseDirectSrc] = (0, react_1.useState)(false);
     // Combine refs
@@ -61,7 +63,7 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
         }
     }, [onError, useDirectSrc]);
     // Get processed img props
-    const imgProps = (0, get_img_props_1.getImgProps)({ ...restProps, priority, unoptimized: useDirectSrc || restProps.unoptimized }, (0, image_config_1.resolveRuntimeImageConfig)(), image_loader_1.defaultLoader);
+    const imgProps = (0, get_img_props_1.getImgProps)({ ...restProps, fill, priority, unoptimized: useDirectSrc || restProps.unoptimized }, (0, image_config_1.resolveRuntimeImageConfig)(), image_loader_1.defaultLoader);
     const fallbackSrc = String(restProps.src || '');
     const effectiveSrc = useDirectSrc ? fallbackSrc : imgProps.src;
     const effectiveSrcSet = useDirectSrc ? undefined : imgProps.srcSet;
@@ -78,12 +80,21 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
         }, src: effectiveSrc, srcSet: effectiveSrcSet, decoding: priority ? 'sync' : 'async', fetchPriority: priority ? 'high' : undefined }));
     // Wrap with blur placeholder if needed
     if (needsWrapper) {
-        return ((0, jsx_runtime_1.jsxs)("span", { style: {
-                ...wrapperStyle,
-                display: imgProps.style?.display || 'inline-block',
-                width: imgProps.width,
-                height: imgProps.height,
-            }, children: [(0, jsx_runtime_1.jsx)("span", { style: {
+        return ((0, jsx_runtime_1.jsxs)("span", { style: fill
+                ? {
+                    // A fill image is absolutely positioned against the caller's
+                    // container; the wrapper must cover that box, not collapse to 0x0.
+                    ...wrapperStyle,
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'block',
+                }
+                : {
+                    ...wrapperStyle,
+                    display: imgProps.style?.display || 'inline-block',
+                    width: imgProps.width,
+                    height: imgProps.height,
+                }, children: [(0, jsx_runtime_1.jsx)("span", { style: {
                         ...blurStyle,
                         backgroundImage: `url("${blurDataURL}")`,
                         opacity: isLoaded ? 0 : 1,

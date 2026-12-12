@@ -1,7 +1,7 @@
 'use client';
 
 import React, { forwardRef, useState, useCallback } from 'react';
-import { getImgProps, ImageProps } from './get-img-props';
+import { getImgProps, getImageProps, ImageProps } from './get-img-props';
 import { resolveRuntimeImageConfig } from './image-config';
 import { defaultLoader } from './image-loader';
 
@@ -30,6 +30,7 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
     const {
         placeholder,
         blurDataURL,
+        fill,
         onLoadingComplete,
         onError,
         priority,
@@ -76,7 +77,7 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
 
     // Get processed img props
     const imgProps = getImgProps(
-        { ...restProps, priority, unoptimized: useDirectSrc || restProps.unoptimized },
+        { ...restProps, fill, priority, unoptimized: useDirectSrc || restProps.unoptimized },
         resolveRuntimeImageConfig(),
         defaultLoader
     );
@@ -114,12 +115,23 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
     if (needsWrapper) {
         return (
             <span
-                style={{
-                    ...wrapperStyle,
-                    display: imgProps.style?.display || 'inline-block',
-                    width: imgProps.width,
-                    height: imgProps.height,
-                }}
+                style={
+                    fill
+                        ? {
+                              // A fill image is absolutely positioned against the caller's
+                              // container; the wrapper must cover that box, not collapse to 0x0.
+                              ...wrapperStyle,
+                              position: 'absolute',
+                              inset: 0,
+                              display: 'block',
+                          }
+                        : {
+                              ...wrapperStyle,
+                              display: imgProps.style?.display || 'inline-block',
+                              width: imgProps.width,
+                              height: imgProps.height,
+                          }
+                }
             >
                 {/* Blur placeholder */}
                 <span
@@ -139,5 +151,8 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
 });
 
 Image.displayName = 'Image';
+
+export { getImgProps, getImageProps };
+export type { ImageProps };
 
 export default Image;

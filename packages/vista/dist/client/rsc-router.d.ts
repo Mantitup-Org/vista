@@ -19,6 +19,9 @@ type Thenable<T> = Promise<T> & {
     value?: T;
     reason?: unknown;
 };
+type CreateFromFetch = (fetchPromise: Promise<Response>, options?: {
+    callServer?: (id: string, args: unknown[]) => unknown;
+}) => Thenable<React.ReactNode>;
 export interface RSCNavigationState {
     pathname: string;
     searchParams: URLSearchParams;
@@ -68,6 +71,19 @@ declare global {
     }
 }
 export declare const RSCRouterContext: React.Context<RSCNavigationState>;
+/** @internal Test-only access to the Flight cache helpers. */
+export declare const __flightCacheForTests: {
+    fetch: (pathname: string, search: string, options?: {
+        hardFallback?: boolean;
+    }) => Thenable<React.ReactNode>;
+    prefetch: (pathname: string, search: string) => void;
+    has: (pathname: string, search: string) => boolean;
+    markNavigation: (pathname: string, search: string) => void;
+    setCreateFromFetch: (fn: CreateFromFetch | null) => void;
+    reset: () => void;
+};
+/** Scroll to a #hash target when present, otherwise to the top (unless disabled). */
+export declare function scrollAfterNavigation(hash: string, scroll: boolean): void;
 export interface RSCRouterProps {
     /** Initial Flight response created during hydration */
     initialResponse: Thenable<React.ReactNode>;

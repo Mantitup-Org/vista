@@ -44,7 +44,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RSCRouterContext = void 0;
+exports.__flightCacheForTests = exports.RSCRouterContext = void 0;
+exports.scrollAfterNavigation = scrollAfterNavigation;
 exports.RSCRouter = RSCRouter;
 exports.useRSCRouter = useRSCRouter;
 const jsx_runtime_1 = require("react/jsx-runtime");
@@ -96,6 +97,21 @@ function dispatchRuntimeEvent(type, detail = {}) {
     document.dispatchEvent(new CustomEvent(type, { detail }));
 }
 exports.RSCRouterContext = React.createContext(null);
+/** @internal Test-only access to the Flight cache helpers. */
+exports.__flightCacheForTests = {
+    fetch: (pathname, search, options) => fetchFlight(pathname, search, options),
+    prefetch: (pathname, search) => prefetchFlight(pathname, search),
+    has: (pathname, search) => flightCache.has(cacheKey(pathname, search)),
+    markNavigation: (pathname, search) => markNavigation(pathname, search),
+    setCreateFromFetch: (fn) => {
+        _createFromFetch = fn;
+    },
+    reset: () => {
+        flightCache.clear();
+        activeNavigationKey = null;
+        hasClientNavigated = false;
+    },
+};
 // ---------------------------------------------------------------------------
 // Flight cache — simple in-memory LRU cache keyed by pathname+search
 // ---------------------------------------------------------------------------
@@ -132,6 +148,39 @@ function hardNavigate(url) {
         return;
     window.location.assign(url);
 }
+/** Cache key of the navigation the user most recently started (push/replace/popstate). */
+let activeNavigationKey = null;
+/** Set once the user has navigated on the client; initial-render failures are handled differently. */
+let hasClientNavigated = false;
+function markNavigation(pathname, search) {
+    activeNavigationKey = cacheKey(pathname, search);
+    hasClientNavigated = true;
+}
+const RELOAD_GUARD_PREFIX = 'vista:flight-reload:';
+/**
+ * Fall back to a full document load after a Flight failure. During the initial render
+ * (no client navigation yet) reload at most once per URL, so a page that always fails
+ * on the client cannot trap the browser in a reload loop.
+ */
+function recoverWithDocumentLoad(url) {
+    if (typeof window === 'undefined')
+        return;
+    if (!hasClientNavigated) {
+        try {
+            const key = RELOAD_GUARD_PREFIX + url;
+            if (window.sessionStorage.getItem(key)) {
+                console.error('[vista] Flight render failed again after reload; not reloading:', url);
+                return;
+            }
+            window.sessionStorage.setItem(key, '1');
+        }
+        catch {
+            // sessionStorage unavailable (privacy mode): never auto-reload on initial render.
+            return;
+        }
+    }
+    hardNavigate(url);
+}
 function fetchFlight(pathname, search, options = {}) {
     const key = cacheKey(pathname, search);
     const cached = flightCache.get(key);
@@ -145,13 +194,22 @@ function fetchFlight(pathname, search, options = {}) {
     }).then((response) => {
         const contentType = response.headers.get('content-type') || '';
         if (!response.ok || contentType.includes('text/html')) {
-            if (hardFallback) {
+            // Only the navigation the user is still waiting for may trigger a document load;
+            // a slow failure for an abandoned navigation must not yank them elsewhere.
+            if (hardFallback && activeNavigationKey === key) {
                 hardNavigate(`${pathname}${search}`);
             }
             throw new Error(`Flight request failed (${response.status}): ${requestUrl}`);
         }
         return response;
     }), { callServer: getCallServer() });
+    // Never keep a failed payload: otherwise one failed prefetch (network blip, deploy in
+    // progress) turns every later click on that link into a full page reload.
+    Promise.resolve(thenable).catch(() => {
+        if (flightCache.get(key) === thenable) {
+            flightCache.delete(key);
+        }
+    });
     // Evict oldest if over limit
     if (flightCache.size >= CACHE_MAX) {
         const firstKey = flightCache.keys().next().value;
@@ -172,6 +230,28 @@ function prefetchFlight(pathname, search) {
         return;
     fetchFlight(pathname, search, { hardFallback: false });
 }
+/** Scroll to a #hash target when present, otherwise to the top (unless disabled). */
+function scrollAfterNavigation(hash, scroll) {
+    if (typeof window === 'undefined')
+        return;
+    if (hash && hash.length > 1) {
+        let id = hash.slice(1);
+        try {
+            id = decodeURIComponent(id);
+        }
+        catch {
+            // keep raw id
+        }
+        const target = document.getElementById(id) || document.getElementsByName(id)[0];
+        if (target) {
+            target.scrollIntoView();
+            return;
+        }
+    }
+    if (scroll) {
+        window.scrollTo(0, 0);
+    }
+}
 // ---------------------------------------------------------------------------
 // RSCRoot — reads the current Flight thenable
 // ---------------------------------------------------------------------------
@@ -183,8 +263,19 @@ class FlightNavigationErrorBoundary extends React.Component {
     static getDerivedStateFromError() {
         return { failed: true };
     }
+    componentDidMount() {
+        // A clean first render: allow one recovery reload again for this URL in future.
+        if (!this.state.failed && typeof window !== 'undefined') {
+            try {
+                window.sessionStorage.removeItem(RELOAD_GUARD_PREFIX + this.props.href);
+            }
+            catch {
+                // sessionStorage unavailable
+            }
+        }
+    }
     componentDidCatch() {
-        hardNavigate(this.props.href);
+        recoverWithDocumentLoad(this.props.href);
     }
     componentDidUpdate(prevProps) {
         if (prevProps.href !== this.props.href && this.state.failed) {
@@ -205,6 +296,8 @@ function RSCRouter({ initialResponse, initialPathname }) {
         ? new URLSearchParams(window.location.search)
         : new URLSearchParams());
     const [isPending, startTransition] = React.useTransition();
+    const [navigationId, setNavigationId] = React.useState(0);
+    const pendingScrollRef = React.useRef(null);
     const href = `${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
     React.useEffect(() => {
         const initialKey = cacheKey(initialPathname || (typeof window !== 'undefined' ? window.location.pathname : '/'), typeof window !== 'undefined' ? window.location.search : '');
@@ -217,6 +310,7 @@ function RSCRouter({ initialResponse, initialPathname }) {
         const onPopState = () => {
             const newPath = window.location.pathname;
             const newSearch = window.location.search;
+            markNavigation(newPath, newSearch);
             startTransition(() => {
                 setPathname(newPath);
                 setSearchParams(new URLSearchParams(newSearch));
@@ -237,15 +331,24 @@ function RSCRouter({ initialResponse, initialPathname }) {
         else {
             window.history.replaceState({}, '', url);
         }
+        // Scroll once the new page has committed (not before, which made the old page
+        // jump to the top while the next one loaded) and honour #hash targets.
+        pendingScrollRef.current = { scroll: options?.scroll !== false, hash: parsed.hash };
+        markNavigation(newPath, newSearch);
         startTransition(() => {
             setPathname(newPath);
             setSearchParams(new URLSearchParams(newSearch));
             setFlightResponse(fetchFlight(newPath, newSearch));
+            setNavigationId((id) => id + 1);
         });
-        if (options?.scroll !== false) {
-            window.scrollTo(0, 0);
-        }
     }, []);
+    React.useEffect(() => {
+        const pending = pendingScrollRef.current;
+        if (!pending || typeof window === 'undefined')
+            return;
+        pendingScrollRef.current = null;
+        scrollAfterNavigation(pending.hash, pending.scroll);
+    }, [navigationId]);
     const push = React.useCallback((url, options) => navigate(url, 'push', options), [navigate]);
     const replace = React.useCallback((url, options) => navigate(url, 'replace', options), [navigate]);
     const back = React.useCallback(() => window.history.back(), []);
