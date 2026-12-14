@@ -1,5 +1,13 @@
 import { getCurrentSegmentConfig, getRequestContext, type RequestContext } from './request-context';
 import type { SegmentFetchCache } from './segment-config';
+import {
+  resolveDefaultDiskStore,
+  type FetchCacheDiskStore,
+  type FetchSnapshot,
+  type StoredFetchEntry,
+} from './fetch-cache-store';
+
+export type { FetchSnapshot } from './fetch-cache-store';
 
 /**
  * Vista server `fetch` layer.
@@ -21,20 +29,7 @@ import type { SegmentFetchCache } from './segment-config';
  * `cache: 'no-store'` opts a fetch out of everything except per-render dedupe.
  */
 
-export interface FetchSnapshot {
-  body: Uint8Array;
-  headers: Array<[string, string]>;
-  status: number;
-  statusText: string;
-  url: string;
-}
-
-interface HttpCacheEntry {
-  snapshot: FetchSnapshot;
-  storedAt: number;
-  maxAgeMs: number;
-  staleWhileRevalidateMs: number;
-}
+type HttpCacheEntry = StoredFetchEntry;
 
 /** Bodies larger than this are streamed to a single caller instead of buffered. */
 const MAX_SHARED_BODY_BYTES = 5 * 1024 * 1024;
@@ -47,6 +42,7 @@ const backgroundRevalidations = new Set<string>();
 const renderMemos = new WeakMap<RequestContext, Map<string, Promise<FetchSnapshot | null>>>();
 
 let installed = false;
+let activeDiskStore: FetchCacheDiskStore | null = null;
 let now: () => number = Date.now;
 
 // ---------------------------------------------------------------------------
@@ -326,8 +322,35 @@ function applyFetchPolicy(
 
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+export interface VistaFetchOptions {
+  /**
+   * Persistent store shared across processes and restarts. Omit (tests, edge) for
+   * memory-only caching; installSegmentFetchPolicyShim() passes `.vista/.cache/fetch`.
+   */
+  diskStore?: FetchCacheDiskStore | null;
+}
+
 /** Build Vista's server fetch around a base fetch implementation. */
-export function createVistaFetch(baseFetch: FetchFn): FetchFn {
+export function createVistaFetch(baseFetch: FetchFn, options: VistaFetchOptions = {}): FetchFn {
+  const diskStore = options.diskStore ?? null;
+
+  /**
+   * The HTTP-cache entry for a key. Memory first; on a miss, or when the memory copy
+   * is no longer fresh, the disk store may hold a newer copy written by another
+   * process or before a restart.
+   */
+  const readHttpCache = async (key: string): Promise<HttpCacheEntry | undefined> => {
+    let entry = httpCache.get(key);
+    if (diskStore && (!entry || now() - entry.storedAt >= entry.maxAgeMs)) {
+      const fromDisk = await diskStore.read(key, now());
+      if (fromDisk && (!entry || fromDisk.storedAt > entry.storedAt)) {
+        entry = fromDisk;
+        storeHttpCache(key, fromDisk);
+      }
+    }
+    return entry;
+  };
+
   /**
    * Fetch over the network, sharing the request with identical in-flight calls.
    * Resolves to a snapshot, or to null when the response had to stay streamed; the
@@ -361,7 +384,9 @@ export function createVistaFetch(baseFetch: FetchFn): FetchFn {
       if (storeInHttpCache) {
         const policy = getStoragePolicy(snapshot, hasCredentials(key));
         if (policy) {
-          storeHttpCache(key, { snapshot, storedAt: startedAt, ...policy });
+          const entry: HttpCacheEntry = { snapshot, storedAt: startedAt, ...policy };
+          storeHttpCache(key, entry);
+          diskStore?.write(key, entry);
         }
       }
       return snapshot;
@@ -435,7 +460,7 @@ export function createVistaFetch(baseFetch: FetchFn): FetchFn {
 
     // 2. HTTP cache from the API's Cache-Control.
     if (useHttpCache && !shouldForceCache(policy, normalizedInit)) {
-      const entry = httpCache.get(key);
+      const entry = await readHttpCache(key);
       if (entry) {
         const age = now() - entry.storedAt;
         if (age < entry.maxAgeMs) {
@@ -492,13 +517,17 @@ export function installSegmentFetchPolicyShim(): void {
     return;
   }
 
-  globalThis.fetch = createVistaFetch(globalThis.fetch.bind(globalThis)) as typeof globalThis.fetch;
+  activeDiskStore = resolveDefaultDiskStore();
+  globalThis.fetch = createVistaFetch(globalThis.fetch.bind(globalThis), {
+    diskStore: activeDiskStore,
+  }) as typeof globalThis.fetch;
   installed = true;
 }
 
 export function clearSegmentFetchCache(): void {
   forcedFetchCache.clear();
   httpCache.clear();
+  activeDiskStore?.clear();
 }
 
 /** @internal Test-only hooks. */
