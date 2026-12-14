@@ -46,6 +46,24 @@ export default function Index() {
       className={`${manrope.variable} relative bg-background text-foreground`}
       style={{ fontFamily: 'var(--font-manrope), system-ui, sans-serif' }}
     >
+      {/* Kick decode before the client hero mounts — full + narrow plate */}
+      <link
+        rel="preload"
+        as="image"
+        href="/greek-bust.webp?v=8"
+        type="image/webp"
+        imageSrcSet="/greek-bust-sm.webp?v=8 480w, /greek-bust.webp?v=8 864w"
+        imageSizes="(max-width: 640px) 480px, min(48vw, 720px)"
+        fetchPriority="high"
+      />
+      <link
+        rel="preload"
+        as="image"
+        href="/greek-bust-skeleton.webp?v=8"
+        type="image/webp"
+        imageSrcSet="/greek-bust-skeleton-sm.webp?v=8 480w, /greek-bust-skeleton.webp?v=8 864w"
+        imageSizes="(max-width: 640px) 480px, min(48vw, 720px)"
+      />
       <HomeExperience />
     </main>
   );
