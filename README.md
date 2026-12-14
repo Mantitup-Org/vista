@@ -1,3 +1,11 @@
+<p align="center">
+  <a href="https://github.com/Mantitup-Org/vista/blob/main/.github/assets/vista-intro.mp4">
+    <img src=".github/assets/vista-intro-poster.jpg" alt="Vista.js intro video" width="100%">
+  </a>
+  <br>
+  <sub>▶ <a href="https://github.com/Mantitup-Org/vista/blob/main/.github/assets/vista-intro.mp4">Watch the 14-second intro</a></sub>
+</p>
+
 # Vista.js
 
 > **Build the product, not the stack.**
