@@ -139,7 +139,27 @@ export function flattenPrerenderedFlight(pagesDir: string, targetDir: string): v
 
 function writeStaticRscRedirects(pagesDir: string, targetDir: string): void {
   const redirectsPath = path.join(targetDir, '_redirects');
-  const lines = ['/rsc /rsc/index.rsc 200', '/rsc/ /rsc/index.rsc 200'];
+  const existingLines = fs.existsSync(redirectsPath)
+    ? fs
+        .readFileSync(redirectsPath, 'utf8')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+    : [];
+
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  const pushUnique = (line: string) => {
+    if (!seen.has(line)) {
+      seen.add(line);
+      lines.push(line);
+    }
+  };
+
+  pushUnique('/rsc /rsc/index.rsc 200');
+  pushUnique('/rsc/ /rsc/index.rsc 200');
+  pushUnique('/_rsc /rsc/index.rsc 200');
+  pushUnique('/_rsc/ /rsc/index.rsc 200');
 
   walkFiles(pagesDir, (_absolutePath, relativePath) => {
     const posix = relativePath.replace(/\\/g, '/');
@@ -149,15 +169,63 @@ function writeStaticRscRedirects(pagesDir: string, targetDir: string): void {
     const flightPath = `/rsc/${posix}`;
 
     if (routePath === 'index') return;
-    lines.push(`/rsc/${routePath} ${flightPath} 200`);
+    pushUnique(`/rsc/${routePath} ${flightPath} 200`);
+    pushUnique(`/rsc/${routePath}/ ${flightPath} 200`);
+    pushUnique(`/_rsc/${routePath} ${flightPath} 200`);
+    pushUnique(`/_rsc/${routePath}/ ${flightPath} 200`);
     if (routePath.endsWith('/index')) {
       const cleanPath = routePath.slice(0, -6);
-      lines.push(`/rsc/${cleanPath} ${flightPath} 200`);
-      lines.push(`/rsc/${cleanPath}/ ${flightPath} 200`);
+      pushUnique(`/rsc/${cleanPath} ${flightPath} 200`);
+      pushUnique(`/rsc/${cleanPath}/ ${flightPath} 200`);
+      pushUnique(`/_rsc/${cleanPath} ${flightPath} 200`);
+      pushUnique(`/_rsc/${cleanPath}/ ${flightPath} 200`);
     }
   });
 
+  // Preserve non-conflicting user-provided rules from public/_redirects after RSC rewrites
+  // so catch-all SPA/HTML fallbacks cannot intercept /rsc/* or /_rsc/* Flight fetches.
+  for (const line of existingLines) {
+    if (line.startsWith('#')) {
+      pushUnique(line);
+      continue;
+    }
+    const [source] = line.split(/\s+/);
+    if (source === '/rsc' || source?.startsWith('/rsc/') || source === '/_rsc' || source?.startsWith('/_rsc/')) {
+      continue;
+    }
+    pushUnique(line);
+  }
+
   fs.writeFileSync(redirectsPath, `${lines.join('\n')}\n`, 'utf8');
+}
+
+const FLIGHT_CONTENT_TYPE_HEADER = '  Content-Type: text/x-component; charset=utf-8';
+
+function writeStaticRscHeaders(targetDir: string): void {
+  const headersPath = path.join(targetDir, '_headers');
+  const existing = fs.existsSync(headersPath) ? fs.readFileSync(headersPath, 'utf8').trimEnd() : '';
+  const lines = existing ? existing.split(/\r?\n/) : [];
+  let changed = false;
+
+  for (const route of ['/rsc/*', '/_rsc/*']) {
+    const start = lines.findIndex((line) => line.trim() === route && !/^\s/.test(line));
+    if (start === -1) {
+      if (lines.length > 0) lines.push('');
+      lines.push(route, FLIGHT_CONTENT_TYPE_HEADER);
+      changed = true;
+      continue;
+    }
+    let end = start + 1;
+    while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+    const hasContentType = lines.slice(start + 1, end).some((line) => /^\s*content-type\s*:/i.test(line));
+    if (!hasContentType) {
+      lines.splice(start + 1, 0, FLIGHT_CONTENT_TYPE_HEADER);
+      changed = true;
+    }
+  }
+
+  if (!changed) return;
+  fs.writeFileSync(headersPath, `${lines.join('\n')}\n`, 'utf8');
 }
 
 /** Copy webpack assets to `/_vista/static` and flatten HTML + Flight for file-based CDNs. */
@@ -168,6 +236,7 @@ export function prepareStaticCdnOutput(targetDir: string): void {
   flattenPrerenderedPages(pagesDir, targetDir);
   flattenPrerenderedFlight(pagesDir, targetDir);
   writeStaticRscRedirects(pagesDir, targetDir);
+  writeStaticRscHeaders(targetDir);
 }
 
 export function copyStaticHostAssets(cwd: string, vistaDir: string, targetDir: string): void {
