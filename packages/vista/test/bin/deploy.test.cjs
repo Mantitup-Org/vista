@@ -340,7 +340,64 @@ test('cloudflare static emit flattens pages and copies /_vista/static', async ()
     const redirects = fs.readFileSync(path.join(outputDir, '_redirects'), 'utf8');
     assert.doesNotMatch(redirects, /^\/rsc\/docs\.rsc \/rsc\/docs\.rsc 200$/m);
     assert.match(redirects, /^\/rsc\/docs \/rsc\/docs\.rsc 200$/m);
+    assert.match(redirects, /^\/rsc\/docs\/ \/rsc\/docs\.rsc 200$/m);
+    assert.match(redirects, /^\/_rsc\/docs \/rsc\/docs\.rsc 200$/m);
+    assert.match(redirects, /^\/_rsc\/docs\/ \/rsc\/docs\.rsc 200$/m);
     assert.doesNotMatch(redirects, /\/rsc\/\* \/rsc\/:splat\.rsc 200/);
+
+    const headers = fs.readFileSync(path.join(outputDir, '_headers'), 'utf8');
+    assert.match(headers, /^\/rsc\/\*\n\s+Content-Type: text\/x-component; charset=utf-8$/m);
+    assert.match(headers, /^\/_rsc\/\*\n\s+Content-Type: text\/x-component; charset=utf-8$/m);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('cloudflare static emit orders RSC rewrites ahead of user _redirects and merges _headers', async () => {
+  const cwd = makeTempWorkspace();
+  try {
+    writeMinimalVistaArtifacts(cwd);
+    fs.mkdirSync(path.join(cwd, 'public'), { recursive: true });
+    fs.writeFileSync(
+      path.join(cwd, 'public', '_redirects'),
+      '/rsc/* /index.html 200\n/legacy /docs 301\n/* /index.html 200\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(cwd, 'public', '_headers'),
+      '/*\n  X-Frame-Options: DENY\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(cwd, '.vista', 'static', 'pages', 'index.rsc'), 'flight-index', 'utf8');
+    fs.writeFileSync(path.join(cwd, '.vista', 'static', 'pages', 'docs.rsc'), 'flight-docs', 'utf8');
+
+    const adapter = getDeployAdapter('cloudflare');
+    await adapter.emit({
+      cwd,
+      vistaDir: path.join(cwd, '.vista'),
+      config: { deploy: { target: 'cloudflare', output: 'static' } },
+      deployConfig: resolveDeployConfig({ deploy: { target: 'cloudflare', output: 'static' } }),
+      target: 'cloudflare',
+      dryRun: true,
+      skipBuild: true,
+      prod: true,
+      preview: false,
+      force: true,
+    });
+
+    const outputDir = path.join(cwd, '.vista', 'deploy', 'cloudflare');
+    const redirects = fs.readFileSync(path.join(outputDir, '_redirects'), 'utf8');
+    const rscIdx = redirects.indexOf('/rsc/docs /rsc/docs.rsc 200');
+    const legacyIdx = redirects.indexOf('/legacy /docs 301');
+    const catchAllIdx = redirects.indexOf('/* /index.html 200');
+    assert.ok(rscIdx >= 0, 'expected /rsc/docs rewrite');
+    assert.ok(legacyIdx > rscIdx, 'user /legacy rule should be preserved after RSC rewrites');
+    assert.ok(catchAllIdx > rscIdx, 'user catch-all should come after RSC rewrites');
+    assert.doesNotMatch(redirects, /^\/rsc\/\* \/index\.html 200$/m);
+
+    const headers = fs.readFileSync(path.join(outputDir, '_headers'), 'utf8');
+    assert.match(headers, /X-Frame-Options: DENY/);
+    assert.match(headers, /Content-Type: text\/x-component; charset=utf-8/);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

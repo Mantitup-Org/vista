@@ -137,7 +137,25 @@ function flattenPrerenderedFlight(pagesDir, targetDir) {
 }
 function writeStaticRscRedirects(pagesDir, targetDir) {
     const redirectsPath = path_1.default.join(targetDir, '_redirects');
-    const lines = ['/rsc /rsc/index.rsc 200', '/rsc/ /rsc/index.rsc 200'];
+    const existingLines = fs_1.default.existsSync(redirectsPath)
+        ? fs_1.default
+            .readFileSync(redirectsPath, 'utf8')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean)
+        : [];
+    const seen = new Set();
+    const lines = [];
+    const pushUnique = (line) => {
+        if (!seen.has(line)) {
+            seen.add(line);
+            lines.push(line);
+        }
+    };
+    pushUnique('/rsc /rsc/index.rsc 200');
+    pushUnique('/rsc/ /rsc/index.rsc 200');
+    pushUnique('/_rsc /rsc/index.rsc 200');
+    pushUnique('/_rsc/ /rsc/index.rsc 200');
     walkFiles(pagesDir, (_absolutePath, relativePath) => {
         const posix = relativePath.replace(/\\/g, '/');
         if (!posix.endsWith('.rsc'))
@@ -146,14 +164,47 @@ function writeStaticRscRedirects(pagesDir, targetDir) {
         const flightPath = `/rsc/${posix}`;
         if (routePath === 'index')
             return;
-        lines.push(`/rsc/${routePath} ${flightPath} 200`);
+        pushUnique(`/rsc/${routePath} ${flightPath} 200`);
+        pushUnique(`/rsc/${routePath}/ ${flightPath} 200`);
+        pushUnique(`/_rsc/${routePath} ${flightPath} 200`);
+        pushUnique(`/_rsc/${routePath}/ ${flightPath} 200`);
         if (routePath.endsWith('/index')) {
             const cleanPath = routePath.slice(0, -6);
-            lines.push(`/rsc/${cleanPath} ${flightPath} 200`);
-            lines.push(`/rsc/${cleanPath}/ ${flightPath} 200`);
+            pushUnique(`/rsc/${cleanPath} ${flightPath} 200`);
+            pushUnique(`/rsc/${cleanPath}/ ${flightPath} 200`);
+            pushUnique(`/_rsc/${cleanPath} ${flightPath} 200`);
+            pushUnique(`/_rsc/${cleanPath}/ ${flightPath} 200`);
         }
     });
+    // Preserve non-conflicting user-provided rules from public/_redirects after RSC rewrites
+    // so catch-all SPA/HTML fallbacks cannot intercept /rsc/* or /_rsc/* Flight fetches.
+    for (const line of existingLines) {
+        if (line.startsWith('#')) {
+            pushUnique(line);
+            continue;
+        }
+        const [source] = line.split(/\s+/);
+        if (source === '/rsc' || source?.startsWith('/rsc/') || source === '/_rsc' || source?.startsWith('/_rsc/')) {
+            continue;
+        }
+        pushUnique(line);
+    }
     fs_1.default.writeFileSync(redirectsPath, `${lines.join('\n')}\n`, 'utf8');
+}
+function writeStaticRscHeaders(targetDir) {
+    const headersPath = path_1.default.join(targetDir, '_headers');
+    const existing = fs_1.default.existsSync(headersPath) ? fs_1.default.readFileSync(headersPath, 'utf8').trimEnd() : '';
+    const blocks = [];
+    if (!/^\/rsc\/\*\s*$/m.test(existing)) {
+        blocks.push('/rsc/*\n  Content-Type: text/x-component; charset=utf-8');
+    }
+    if (!/^\/_rsc\/\*\s*$/m.test(existing)) {
+        blocks.push('/_rsc/*\n  Content-Type: text/x-component; charset=utf-8');
+    }
+    if (blocks.length === 0)
+        return;
+    const next = existing ? `${existing}\n\n${blocks.join('\n\n')}\n` : `${blocks.join('\n\n')}\n`;
+    fs_1.default.writeFileSync(headersPath, next, 'utf8');
 }
 /** Copy webpack assets to `/_vista/static` and flatten HTML + Flight for file-based CDNs. */
 function prepareStaticCdnOutput(targetDir) {
@@ -163,6 +214,7 @@ function prepareStaticCdnOutput(targetDir) {
     flattenPrerenderedPages(pagesDir, targetDir);
     flattenPrerenderedFlight(pagesDir, targetDir);
     writeStaticRscRedirects(pagesDir, targetDir);
+    writeStaticRscHeaders(targetDir);
 }
 function copyStaticHostAssets(cwd, vistaDir, targetDir) {
     copyDirectoryRecursive(path_1.default.join(cwd, 'public'), targetDir);
