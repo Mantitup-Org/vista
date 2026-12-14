@@ -1,6 +1,6 @@
 {
   "name": "@vistagenic/vista",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "The React Framework for Visionaries - Rust-powered SSR with Server Components",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -180,7 +180,7 @@
     "@resvg/resvg-wasm": "^2.6.2",
     "swc-loader": "^0.2.6",
     "ts-node": "^10.9.2",
-    "webpack": "^5.90.0",
+    "webpack": ">=5.90.0 <5.112.0",
     "webpack-dev-middleware": "^7.0.0",
     "webpack-hot-middleware": "^2.26.0"
   },

@@ -16,7 +16,7 @@
     "postcss-cli": "^11.0.0",
     "tailwindcss": "^4.0.0",
     "@tailwindcss/postcss": "^4.0.0",
-    "webpack": "^5.90.0",
+    "webpack": ">=5.90.0 <5.112.0",
     "@swc-node/register": "^1.9.0",
     "@swc/core": "^1.4.0",
     "tsx": "^4.7.0"

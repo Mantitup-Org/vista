@@ -84,7 +84,7 @@ importers:
         specifier: file:../../packages/vista
         version: '@vistagenic/vista@file:packages/vista(@swc/types@0.1.25)(@types/node@22.19.13)(@types/webpack@5.28.5(@swc/core@1.15.8))(type-fest@0.18.1)(typescript@5.9.3)'
       webpack:
-        specifier: ^5.90.0
+        specifier: '>=5.90.0 <5.112.0'
         version: 5.104.1(@swc/core@1.15.8)
     devDependencies:
       '@types/react':
@@ -190,7 +190,7 @@ importers:
         specifier: file:../../packages/vista
         version: '@vistagenic/vista@file:packages/vista(@swc/types@0.1.25)(@types/node@22.19.13)(@types/webpack@5.28.5(@swc/core@1.15.8)(esbuild@0.25.12))(type-fest@0.18.1)(typescript@5.9.3)'
       webpack:
-        specifier: ^5.90.0
+        specifier: '>=5.90.0 <5.112.0'
         version: 5.104.1(@swc/core@1.15.8)(esbuild@0.25.12)
       zustand:
         specifier: ^5.0.11
@@ -294,7 +294,7 @@ importers:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.15.8)(@types/node@22.19.13)(typescript@5.9.3)
       webpack:
-        specifier: ^5.90.0
+        specifier: '>=5.90.0 <5.112.0'
         version: 5.104.1(@swc/core@1.15.8)(esbuild@0.24.2)
       webpack-dev-middleware:
         specifier: ^7.0.0
