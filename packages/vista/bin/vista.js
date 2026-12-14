@@ -244,7 +244,7 @@ if (command === 'dev') {
   console.log('  build   Create production build');
   console.log('  start   Start production server');
   console.log('  deploy  Build and deploy to a hosting platform');
-  console.log('  g       Generate files (api-init, router, procedure, agent, auth, seo, update)');
+  console.log('  g       Generate files (api-init, router, procedure, agent, auth, seo, update, adopt)');
   console.log('  bind    Classify a route and, with --flashpack, bind the Rust crates');
   console.log('');
   console.log('Options:');

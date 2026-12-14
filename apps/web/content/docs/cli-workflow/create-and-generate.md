@@ -63,9 +63,10 @@ vista g agent <name>
 vista g auth
 vista g seo
 vista g update
+vista g adopt
 ```
 
-`vista g auth` writes `auth.ts`, the catch-all auth route, `/signin`, `/account`, fail-closed `middleware.ts`, a `SessionProvider` wrapper, and `.env.example`. Set `AUTH_SECRET` before signing in. Credentials sign-in POSTs; OAuth keeps `callbackUrl`.
+`vista g auth` writes `auth.ts`, the catch-all auth route, `/signin`, `/account`, fail-closed `middleware.ts`, a `SessionProvider` wrapper, and `.env.example`. The Credentials provider in `auth.ts` is a placeholder: it accepts any email and password during `vista dev` and rejects every sign-in anywhere else, until you replace it with a real user lookup. Set `AUTH_SECRET` before signing in. Credentials sign-in POSTs; OAuth keeps `callbackUrl`.
 
 `vista g seo` writes `app/robots.ts`, `app/sitemap.ts`, and `app/manifest.ts` using `vista/metadata` helpers (`/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`). New apps from `create-vista-app` already include robots/sitemap and OG defaults — see [Metadata and SEO](/docs/seo/metadata).
 
@@ -91,7 +92,20 @@ vista g update
 vista g update --accept middleware.ts
 ```
 
-Apps generated before Vista kept this record have no `vista-generated.json`, so their files are not checked.
+### Apps generated before `vista-generated.json`
+
+Older apps have no manifest, but Vista still recognises their generated files by comparing them with every version of each template:
+
+- A file that exactly matches an old template version is treated like a tracked file. If it is missing a critical fix, `vista build` stops.
+- A file that looks generated but was edited only gets a hint in `vista dev` and `vista build`, since Vista can't tell whether you already applied the fix.
+
+`vista g update` starts tracking these files automatically before updating them. To only start tracking them, run:
+
+```bash
+vista g adopt
+```
+
+Edited files are tracked at the oldest template version, because their exact version is unknown. Review the fixes `vista g update` shows for them, then run `vista g update --accept <file>`.
 
 ## Typed Starter
 

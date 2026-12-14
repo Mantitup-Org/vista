@@ -20,6 +20,7 @@ vista g agent <name>
 vista g auth
 vista g seo
 vista g update
+vista g adopt
 ```
 
 - `vista g agent <name>` writes `app/agents/<name>/agent.ts`, `app/api/agents/<name>/route.ts`, and `app/AGENTS.md` if that file is missing.
@@ -28,6 +29,8 @@ vista g update
 - `vista g seo` writes `app/robots.ts`, `app/sitemap.ts`, and `app/manifest.ts`.
 - Generators record what they write in `vista-generated.json`. Commit it and do not edit it by hand.
 - `vista g update` replaces outdated generated files the user never changed and prints a diff for edited ones. After applying a diff by hand, run `vista g update --accept <file>`.
+- `vista g adopt` starts tracking generated files in apps made before `vista-generated.json` existed. `vista g update` does this automatically.
+- The generated Credentials `authorize` is a placeholder that only signs in when `NODE_ENV` is `development`. Replace it with a real user lookup; do not remove the guard without one.
 - `vista build` stops when a generated file misses a critical security fix. Run `vista g update` rather than passing `--allow-outdated-generated`.
 
 `vista deploy` writes platform files. The scaffold does not copy Docker, Render, Netlify, Vercel, or Cloudflare configs.

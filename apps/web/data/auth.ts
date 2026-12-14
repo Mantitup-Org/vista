@@ -18,7 +18,10 @@ export const { handlers, auth, signIn, signOut, authMiddleware } = VistaAuth({
     GitHub({}),
     Google({}),
     Credentials({
+      // Placeholder: replace with a real user lookup.
+      // Until then it only signs in during \`vista dev\`.
       authorize: async (credentials) => {
+        if (globalThis.process?.env?.NODE_ENV !== 'development') return null
         if (!credentials.email || !credentials.password) return null
         return {
           id: credentials.email,

@@ -8,10 +8,13 @@ import {
   emptyGeneratedManifest,
   formatGeneratedReport,
   hashGeneratedContent,
+  lineSimilarity,
   readGeneratedManifest,
+  templateVersions,
   toManifestPath,
   writeGeneratedManifest,
   type GeneratedAdvisory,
+  type GeneratedFileEntry,
   type GeneratedManifest,
   type TemplateArgs,
   type TemplateRegistry,
@@ -25,7 +28,7 @@ function getRelativeImportPath(fromDir: string, targetFileWithoutExt: string): s
   return rel;
 }
 
-type GenerateCommand = 'api-init' | 'router' | 'procedure' | 'agent' | 'auth' | 'seo' | 'update';
+type GenerateCommand = 'api-init' | 'router' | 'procedure' | 'agent' | 'auth' | 'seo' | 'update' | 'adopt';
 type ProcedureMethod = 'get' | 'post';
 
 interface RunGenerateOptions {
@@ -34,6 +37,8 @@ interface RunGenerateOptions {
   error?: (message: string) => void;
   /** Override the template registry (tests). */
   templates?: TemplateRegistry;
+  /** Override the advisory list (tests). */
+  advisories?: GeneratedAdvisory[];
 }
 
 interface WriteResult {
@@ -293,7 +298,8 @@ function renderRouter(name: string): string {
   ].join('\n');
 }
 
-function renderAuthConfig(): string {
+/** auth/config v1: the Credentials placeholder accepted any email and password everywhere. */
+function renderAuthConfigV1(): string {
   return [
     "import VistaAuth, { Credentials, GitHub, Google } from 'vista/auth';",
     '',
@@ -304,6 +310,37 @@ function renderAuthConfig(): string {
     '    Google({}),',
     '    Credentials({',
     '      authorize: async (credentials) => {',
+    "        if (!credentials.email || !credentials.password) return null;",
+    '        return { id: credentials.email, email: credentials.email, name: credentials.email };',
+    '      },',
+    '    }),',
+    '  ],',
+    '  callbacks: {',
+    '    jwt: async ({ token }) => token,',
+    '    session: async ({ session }) => session,',
+    '    redirect: async ({ url }) => url,',
+    '  },',
+    '});',
+    '',
+  ].join('\n');
+}
+
+/** auth/config v2: the placeholder sign-in only works in development (fails closed). */
+function renderAuthConfig(): string {
+  return [
+    "import VistaAuth, { Credentials, GitHub, Google } from 'vista/auth';",
+    '',
+    'export const { handlers, auth, signIn, signOut, authMiddleware } = VistaAuth({',
+    "  pages: { signIn: '/signin' },",
+    '  providers: [',
+    '    GitHub({}),',
+    '    Google({}),',
+    '    Credentials({',
+    '      // Placeholder: replace with a real user lookup and password check.',
+    '      // Until then, any email and password signs in during `vista dev` only.',
+    '      // Everywhere else every credentials sign-in is rejected.',
+    '      authorize: async (credentials) => {',
+    "        if (globalThis.process?.env?.NODE_ENV !== 'development') return null;",
     "        if (!credentials.email || !credentials.password) return null;",
     '        return { id: credentials.email, email: credentials.email, name: credentials.email };',
     '      },',
@@ -660,7 +697,7 @@ export const GENERATED_TEMPLATES: TemplateRegistry = {
   'agent/agent': { version: 1, render: (args) => renderAgent(args.name) },
   'agent/route': { version: 1, render: (args) => renderAgentRoute(args.name) },
   'agent/guide': { version: 1, render: () => renderAppAgentsGuide() },
-  'auth/config': { version: 1, render: () => renderAuthConfig() },
+  'auth/config': { version: 2, render: () => renderAuthConfig(), history: { 1: () => renderAuthConfigV1() } },
   'auth/route': { version: 1, render: (args) => renderAuthRoute(args.authImportPath) },
   'auth/middleware': { version: 1, render: (args) => renderAuthMiddleware(args.authImportPath) },
   'auth/session-provider': { version: 1, render: () => renderAuthSessionProvider() },
@@ -676,7 +713,16 @@ export const GENERATED_TEMPLATES: TemplateRegistry = {
  * when a template version fixes a bug; `critical` stops `vista build` until the
  * app has the fix (or passes --allow-outdated-generated).
  */
-export const GENERATED_ADVISORIES: GeneratedAdvisory[] = [];
+export const GENERATED_ADVISORIES: GeneratedAdvisory[] = [
+  {
+    id: 'VISTA-GEN-2026-001',
+    template: 'auth/config',
+    fixedIn: 2,
+    severity: 'critical',
+    summary:
+      'The placeholder Credentials sign-in accepted any email and password, in production too. It now works in development only.',
+  },
+];
 
 /** Writes generated files and records the ones it creates in the manifest. */
 function createGeneratedWriter(cwd: string, templates: TemplateRegistry) {
@@ -705,6 +751,193 @@ function createGeneratedWriter(cwd: string, templates: TemplateRegistry) {
   };
 }
 
+interface AdoptionCandidate {
+  file: string;
+  template: string;
+  argOptions: TemplateArgs[];
+}
+
+export interface AdoptedFile {
+  file: string;
+  entry: GeneratedFileEntry;
+  state: 'untouched' | 'edited';
+}
+
+/** How much of a template a file must contain to count as generated from it. */
+const ADOPT_MIN_SIMILARITY = 0.6;
+
+function listEntries(dir: string): fs.Dirent[] {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+/** Files at the paths `vista g` writes to, with the inputs each template would use there. */
+function findAdoptionCandidates(cwd: string): AdoptionCandidate[] {
+  const appDir = resolveAppDir(cwd);
+  const componentsDir = resolveComponentsDir(cwd);
+  const candidates: AdoptionCandidate[] = [];
+  const add = (absolutePath: string, template: string, argOptions: TemplateArgs[] = [{}]) => {
+    try {
+      if (fs.statSync(absolutePath).isFile()) {
+        candidates.push({ file: toManifestPath(cwd, absolutePath), template, argOptions });
+      }
+    } catch {
+      // not there
+    }
+  };
+
+  add(path.join(appDir, 'api', 'typed.ts'), 'api/typed-entry');
+  const routersDir = path.join(appDir, 'api', 'routers');
+  for (const entry of listEntries(routersDir)) {
+    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+    const name = entry.name.slice(0, -3);
+    if (name === 'index') add(path.join(routersDir, entry.name), 'api/root-router');
+    else add(path.join(routersDir, entry.name), 'api/router', [{ name }]);
+  }
+  const proceduresDir = path.join(appDir, 'api', 'procedures');
+  for (const entry of listEntries(proceduresDir)) {
+    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+    const name = entry.name.slice(0, -3);
+    add(path.join(proceduresDir, entry.name), 'api/procedure', [
+      { name, method: 'get' },
+      { name, method: 'post' },
+    ]);
+  }
+
+  for (const entry of listEntries(path.join(appDir, 'agents'))) {
+    if (entry.isDirectory()) add(path.join(appDir, 'agents', entry.name, 'agent.ts'), 'agent/agent', [{ name: entry.name }]);
+  }
+  for (const entry of listEntries(path.join(appDir, 'api', 'agents'))) {
+    if (entry.isDirectory()) {
+      add(path.join(appDir, 'api', 'agents', entry.name, 'route.ts'), 'agent/route', [{ name: entry.name }]);
+    }
+  }
+  add(path.join(appDir, 'AGENTS.md'), 'agent/guide');
+
+  const authFile = ['auth.ts', path.join('src', 'auth.ts')]
+    .map((file) => path.join(cwd, file))
+    .find((file) => fs.existsSync(file));
+  const authNoExt = authFile ? authFile.slice(0, -3) : path.join(cwd, 'auth');
+  if (authFile) add(authFile, 'auth/config');
+  const authRouteDir = path.join(appDir, 'api', 'auth', '[...vista]');
+  add(path.join(authRouteDir, 'route.ts'), 'auth/route', [
+    { authImportPath: getRelativeImportPath(authRouteDir, authNoExt) },
+  ]);
+  for (const file of ['middleware.ts', path.join('src', 'middleware.ts')]) {
+    const absolutePath = path.join(cwd, file);
+    add(absolutePath, 'auth/middleware', [
+      { authImportPath: getRelativeImportPath(path.dirname(absolutePath), authNoExt) },
+    ]);
+  }
+  add(path.join(componentsDir, 'auth-session-provider.tsx'), 'auth/session-provider');
+  add(path.join(appDir, 'signin', 'page.tsx'), 'auth/signin-page');
+  const accountDir = path.join(appDir, 'account');
+  add(path.join(accountDir, 'page.tsx'), 'auth/account-page', [
+    { authImportPath: getRelativeImportPath(accountDir, authNoExt) },
+  ]);
+
+  add(path.join(appDir, 'robots.ts'), 'seo/robots');
+  add(path.join(appDir, 'sitemap.ts'), 'seo/sitemap');
+  add(path.join(appDir, 'manifest.ts'), 'seo/manifest');
+  return candidates;
+}
+
+/**
+ * Recognise generated files that are not in the manifest yet, such as files from
+ * before Vista kept one. An exact match with any known template version is
+ * recorded as untouched at that version. A close match is recorded as edited,
+ * at the oldest known version, because its real version can't be known: fixes
+ * since then are reported until the user reviews them. Other files are skipped.
+ */
+export function findAdoptableFiles(
+  cwd: string,
+  templates: TemplateRegistry,
+  manifest: GeneratedManifest | null
+): AdoptedFile[] {
+  const adopted: AdoptedFile[] = [];
+  for (const candidate of findAdoptionCandidates(cwd)) {
+    if (manifest?.files[candidate.file]) continue;
+    const template = templates[candidate.template];
+    if (!template) continue;
+
+    const content = fs.readFileSync(path.join(cwd, candidate.file), 'utf8');
+    const contentHash = hashGeneratedContent(content);
+    const versions = templateVersions(template);
+    let exact: GeneratedFileEntry | null = null;
+    let best = { score: 0, args: candidate.argOptions[0] };
+
+    for (const args of candidate.argOptions) {
+      for (const version of versions) {
+        const rendered = version.render(args);
+        if (hashGeneratedContent(rendered) === contentHash) {
+          exact = { template: candidate.template, templateVersion: version.version, args, hash: contentHash };
+          break;
+        }
+        const score = lineSimilarity(content, rendered);
+        if (score > best.score) best = { score, args };
+      }
+      if (exact) break;
+    }
+
+    if (exact) {
+      adopted.push({ file: candidate.file, entry: exact, state: 'untouched' });
+    } else if (best.score >= ADOPT_MIN_SIMILARITY) {
+      const oldest = versions[versions.length - 1];
+      adopted.push({
+        file: candidate.file,
+        state: 'edited',
+        entry: {
+          template: candidate.template,
+          templateVersion: oldest.version,
+          args: best.args,
+          hash: hashGeneratedContent(oldest.render(best.args)),
+        },
+      });
+    }
+  }
+  return adopted;
+}
+
+/** Record adoptable files in the manifest. Returns what was added. */
+function adoptIntoManifest(cwd: string, templates: TemplateRegistry, log: (message: string) => void): AdoptedFile[] {
+  const manifest = readGeneratedManifest(cwd);
+  const adopted = findAdoptableFiles(cwd, templates, manifest);
+  if (adopted.length === 0) return adopted;
+  const next = manifest ?? emptyGeneratedManifest();
+  for (const item of adopted) {
+    next.files[item.file] = item.entry;
+    log(
+      `tracked ${item.file} (${item.entry.template} v${item.entry.templateVersion}, ${
+        item.state === 'untouched' ? 'unchanged' : 'edited'
+      })`
+    );
+  }
+  writeGeneratedManifest(cwd, next);
+  return adopted;
+}
+
+function runGeneratedAdopt(
+  cwd: string,
+  templates: TemplateRegistry,
+  advisories: GeneratedAdvisory[],
+  log: (message: string) => void
+): number {
+  const adopted = adoptIntoManifest(cwd, templates, log);
+  if (adopted.length === 0) {
+    log('No untracked generated files found.');
+    return 0;
+  }
+  if (adopted.some((item) => item.state === 'edited')) {
+    log('Edited files are tracked at the oldest template version, since their exact version is unknown.');
+    log('Review any fixes listed below with `vista g update`, then `vista g update --accept <file>`.');
+  }
+  formatGeneratedReport(checkGeneratedFiles(cwd, templates, advisories)).forEach((line) => log(line));
+  return 0;
+}
+
 function runGeneratedUpdate(
   cwd: string,
   args: string[],
@@ -712,9 +945,11 @@ function runGeneratedUpdate(
   log: (message: string) => void,
   error: (message: string) => void
 ): number {
+  // Files generated before Vista kept a manifest are tracked first, so they update too.
+  adoptIntoManifest(cwd, templates, log);
   const manifest = readGeneratedManifest(cwd);
   if (!manifest) {
-    log(`No ${GENERATED_MANIFEST_FILE} found. Files generated before Vista recorded them can't be checked.`);
+    log('No generated files found to update.');
     return 0;
   }
 
@@ -788,18 +1023,42 @@ export function checkGeneratedFilesForCommand(
 ): { blocked: boolean } {
   const log = options.log ?? console.warn;
   const error = options.error ?? console.error;
+  const templates = options.templates ?? GENERATED_TEMPLATES;
+  const advisories = options.advisories ?? GENERATED_ADVISORIES;
   let report;
+  const hints: string[] = [];
   try {
-    report = checkGeneratedFiles(
-      cwd,
-      options.templates ?? GENERATED_TEMPLATES,
-      options.advisories ?? GENERATED_ADVISORIES
-    );
+    const manifest = readGeneratedManifest(cwd);
+    if (manifest) {
+      report = checkGeneratedFiles(cwd, templates, advisories, manifest);
+    } else {
+      // No manifest yet (an app generated before Vista kept one). Files that
+      // exactly match an old template version are certainly missing its fixes,
+      // so they count like tracked files. Edited look-alikes only get a hint.
+      const adoptable = findAdoptableFiles(cwd, templates, null);
+      const untouched = adoptable.filter((item) => item.state === 'untouched');
+      const inMemory: GeneratedManifest = {
+        ...emptyGeneratedManifest(),
+        files: Object.fromEntries(untouched.map((item) => [item.file, item.entry])),
+      };
+      report = checkGeneratedFiles(cwd, templates, advisories, inMemory);
+      for (const item of adoptable) {
+        if (item.state !== 'edited') continue;
+        const missing = advisories.some(
+          (advisory) => advisory.template === item.entry.template && advisory.fixedIn > item.entry.templateVersion
+        );
+        if (missing) {
+          hints.push(
+            `[vista] ${item.file} looks like it came from \`vista g\` and may be missing a security fix. Run \`vista g adopt\` to check it.`
+          );
+        }
+      }
+    }
   } catch {
     return { blocked: false };
   }
 
-  const lines = formatGeneratedReport(report);
+  const lines = [...formatGeneratedReport(report), ...hints];
   if (lines.length === 0) return { blocked: false };
 
   if (mode === 'build' && report.hasCritical && !options.allowOutdated) {
@@ -822,6 +1081,7 @@ function printGenerateUsage(log: (message: string) => void): void {
   log('  vista g auth');
   log('  vista g seo');
   log('  vista g update [--accept <file>]');
+  log('  vista g adopt');
 }
 
 export async function runGenerateCommand(
@@ -833,7 +1093,7 @@ export async function runGenerateCommand(
   const error = options.error ?? console.error;
 
   const command = (args[0] || '').toLowerCase() as GenerateCommand;
-  if (!command || !['api-init', 'router', 'procedure', 'agent', 'auth', 'seo', 'update'].includes(command)) {
+  if (!command || !['api-init', 'router', 'procedure', 'agent', 'auth', 'seo', 'update', 'adopt'].includes(command)) {
     printGenerateUsage(log);
     return 1;
   }
@@ -841,6 +1101,9 @@ export async function runGenerateCommand(
   const templates = options.templates ?? GENERATED_TEMPLATES;
   if (command === 'update') {
     return runGeneratedUpdate(cwd, args.slice(1), templates, log, error);
+  }
+  if (command === 'adopt') {
+    return runGeneratedAdopt(cwd, templates, options.advisories ?? GENERATED_ADVISORIES, log);
   }
   const writer = createGeneratedWriter(cwd, templates);
 

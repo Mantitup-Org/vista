@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GENERATED_MANIFEST_FILE = void 0;
+exports.templateVersions = templateVersions;
 exports.hashGeneratedContent = hashGeneratedContent;
 exports.toManifestPath = toManifestPath;
 exports.readGeneratedManifest = readGeneratedManifest;
@@ -11,6 +12,7 @@ exports.writeGeneratedManifest = writeGeneratedManifest;
 exports.emptyGeneratedManifest = emptyGeneratedManifest;
 exports.checkGeneratedFiles = checkGeneratedFiles;
 exports.formatGeneratedReport = formatGeneratedReport;
+exports.lineSimilarity = lineSimilarity;
 exports.diffLines = diffLines;
 const crypto_1 = __importDefault(require("crypto"));
 const fs_1 = __importDefault(require("fs"));
@@ -27,6 +29,14 @@ const path_1 = __importDefault(require("path"));
  */
 exports.GENERATED_MANIFEST_FILE = 'vista-generated.json';
 const MANIFEST_VERSION = 1;
+/** All versions a template can render, newest first. */
+function templateVersions(template) {
+    const older = Object.entries(template.history ?? {})
+        .map(([version, render]) => ({ version: Number(version), render }))
+        .filter((item) => item.version < template.version)
+        .sort((a, b) => b.version - a.version);
+    return [{ version: template.version, render: template.render }, ...older];
+}
 /** Hash used to compare generated content. CRLF and LF hash the same. */
 function hashGeneratedContent(content) {
     const normalized = content.replace(/\r\n/g, '\n');
@@ -65,8 +75,8 @@ function emptyGeneratedManifest() {
  * Compare the manifest with the current templates. Files the user deleted, and
  * files whose template no longer exists, are ignored.
  */
-function checkGeneratedFiles(cwd, templates, advisories) {
-    const manifest = readGeneratedManifest(cwd);
+function checkGeneratedFiles(cwd, templates, advisories, manifestOverride) {
+    const manifest = manifestOverride === undefined ? readGeneratedManifest(cwd) : manifestOverride;
     const outdated = [];
     if (!manifest)
         return { outdated, hasCritical: false };
@@ -107,6 +117,32 @@ function formatGeneratedReport(report) {
             : '    edited since generated: `vista g update` shows a diff to apply by hand');
     }
     return lines;
+}
+function lcsLength(a, b) {
+    let previous = new Array(b.length + 1).fill(0);
+    for (let i = a.length - 1; i >= 0; i--) {
+        const current = new Array(b.length + 1).fill(0);
+        for (let j = b.length - 1; j >= 0; j--) {
+            current[j] = a[i] === b[j] ? previous[j + 1] + 1 : Math.max(previous[j], current[j + 1]);
+        }
+        previous = current;
+    }
+    return previous[0];
+}
+/**
+ * Share of the template's non-blank lines that also appear, in order, in the file.
+ * 1 means the file contains the whole template; unrelated files score near 0.
+ */
+function lineSimilarity(file, template) {
+    const lines = (text) => text
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+    const templateLines = lines(template);
+    if (templateLines.length === 0)
+        return 0;
+    return lcsLength(lines(file), templateLines) / templateLines.length;
 }
 /**
  * A minimal line diff (LCS) between two texts, in unified-diff style without hunks.

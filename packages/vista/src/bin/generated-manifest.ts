@@ -38,6 +38,23 @@ export interface GeneratedManifest {
 export interface TemplateDefinition {
   version: number;
   render: (args: TemplateArgs) => string;
+  /**
+   * Render functions of earlier versions whose output differs from the current
+   * one, by version number. Lets `vista g adopt` recognise files generated
+   * before Vista kept a manifest.
+   */
+  history?: Record<number, (args: TemplateArgs) => string>;
+}
+
+/** All versions a template can render, newest first. */
+export function templateVersions(
+  template: TemplateDefinition
+): Array<{ version: number; render: (args: TemplateArgs) => string }> {
+  const older = Object.entries(template.history ?? {})
+    .map(([version, render]) => ({ version: Number(version), render }))
+    .filter((item) => item.version < template.version)
+    .sort((a, b) => b.version - a.version);
+  return [{ version: template.version, render: template.render }, ...older];
 }
 
 export type TemplateRegistry = Record<string, TemplateDefinition>;
@@ -113,9 +130,10 @@ export function emptyGeneratedManifest(): GeneratedManifest {
 export function checkGeneratedFiles(
   cwd: string,
   templates: TemplateRegistry,
-  advisories: GeneratedAdvisory[]
+  advisories: GeneratedAdvisory[],
+  manifestOverride?: GeneratedManifest | null
 ): GeneratedCheckReport {
-  const manifest = readGeneratedManifest(cwd);
+  const manifest = manifestOverride === undefined ? readGeneratedManifest(cwd) : manifestOverride;
   const outdated: OutdatedGeneratedFile[] = [];
   if (!manifest) return { outdated, hasCritical: false };
 
@@ -164,6 +182,34 @@ export function formatGeneratedReport(report: GeneratedCheckReport): string[] {
     );
   }
   return lines;
+}
+
+function lcsLength(a: string[], b: string[]): number {
+  let previous = new Array<number>(b.length + 1).fill(0);
+  for (let i = a.length - 1; i >= 0; i--) {
+    const current = new Array<number>(b.length + 1).fill(0);
+    for (let j = b.length - 1; j >= 0; j--) {
+      current[j] = a[i] === b[j] ? previous[j + 1] + 1 : Math.max(previous[j], current[j + 1]);
+    }
+    previous = current;
+  }
+  return previous[0];
+}
+
+/**
+ * Share of the template's non-blank lines that also appear, in order, in the file.
+ * 1 means the file contains the whole template; unrelated files score near 0.
+ */
+export function lineSimilarity(file: string, template: string): number {
+  const lines = (text: string) =>
+    text
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+  const templateLines = lines(template);
+  if (templateLines.length === 0) return 0;
+  return lcsLength(lines(file), templateLines) / templateLines.length;
 }
 
 /**

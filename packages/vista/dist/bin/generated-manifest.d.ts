@@ -28,7 +28,18 @@ export interface GeneratedManifest {
 export interface TemplateDefinition {
     version: number;
     render: (args: TemplateArgs) => string;
+    /**
+     * Render functions of earlier versions whose output differs from the current
+     * one, by version number. Lets `vista g adopt` recognise files generated
+     * before Vista kept a manifest.
+     */
+    history?: Record<number, (args: TemplateArgs) => string>;
 }
+/** All versions a template can render, newest first. */
+export declare function templateVersions(template: TemplateDefinition): Array<{
+    version: number;
+    render: (args: TemplateArgs) => string;
+}>;
 export type TemplateRegistry = Record<string, TemplateDefinition>;
 export type AdvisorySeverity = 'critical' | 'warning';
 export interface GeneratedAdvisory {
@@ -62,9 +73,14 @@ export declare function emptyGeneratedManifest(): GeneratedManifest;
  * Compare the manifest with the current templates. Files the user deleted, and
  * files whose template no longer exists, are ignored.
  */
-export declare function checkGeneratedFiles(cwd: string, templates: TemplateRegistry, advisories: GeneratedAdvisory[]): GeneratedCheckReport;
+export declare function checkGeneratedFiles(cwd: string, templates: TemplateRegistry, advisories: GeneratedAdvisory[], manifestOverride?: GeneratedManifest | null): GeneratedCheckReport;
 /** Human-readable lines describing a check report. Empty when nothing is outdated. */
 export declare function formatGeneratedReport(report: GeneratedCheckReport): string[];
+/**
+ * Share of the template's non-blank lines that also appear, in order, in the file.
+ * 1 means the file contains the whole template; unrelated files score near 0.
+ */
+export declare function lineSimilarity(file: string, template: string): number;
 /**
  * A minimal line diff (LCS) between two texts, in unified-diff style without hunks.
  * Generated files are small, so the quadratic table is fine.
