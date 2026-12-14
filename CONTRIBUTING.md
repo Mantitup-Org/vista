@@ -262,7 +262,7 @@ These repository rules matter:
 
 - `packages/vista/`: framework package, CLI, runtime, build system, theme exports, cache APIs
 - `packages/create-vista-app/`: scaffolding CLI and starter templates
-- `apps/web/`: official site and documentation at `vista.xyz`
+- `apps/web/`: official site and documentation at `vistajs.pages.dev`
 - `crates/`: top-level Rust crates (`vista-core`, `vista-api`, `vista-napi`, etc.)
 - `flashpack/`: Rust-backed Flashpack engine crates
 - `bench/`: Vista-first benchmark fixtures

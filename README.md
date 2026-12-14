@@ -1,8 +1,38 @@
 # Vista.js
 
-Vista.js is a React 19 framework for building apps the way you already think about Next.js: file-based routes under `app/`, React Server Components by default, and one CLI for `dev` / `build` / `start`.
+> **Build the product, not the stack.**
+
+Vista.js is a React 19 framework for building apps the way you already think about Next.js: file-based routes under `app/`, React Server Components by default, and one CLI for `dev` / `build` / `start`. On top of that it ships the parts every product ends up needing: APIs, auth, AI agents, RAG and SEO. They live in the same project and come from the same package.
 
 Official site: https://vistajs.pages.dev · Repo: https://github.com/Mantitup-Org/vista
+
+## Why Vista
+
+Vista isn't trying to beat Next.js, Remix or Astro at their own game. Those frameworks are good at what they do, and Vista borrows their best conventions on purpose: `app/` routing, Server Components by default, `'use client'` for interactivity. If you know them, you already know most of Vista.
+
+What Vista adds is everything a product needs **after** routing. Normally that means picking an auth library, an API layer, an AI SDK, a vector store and an SEO helper, then writing the glue between them. In Vista those pieces are designed together, follow one set of conventions, and live in one `app/` folder.
+
+### What you get
+
+- **One package with first-party pieces.** UI, API routes, typed procedures (`vista/stack`), auth (`vista/auth`), agents and RAG (`vista/ai`), and metadata and OG images (`vista/metadata`, `vista/og`). They work together without adapters.
+- **Generators that write code you own.** `vista g auth`, `vista g api-init`, `vista g agent` and `vista g seo` write plain files into your repo. Read them, change them or delete them. Nothing is hidden in the runtime.
+- **AI as a built-in feature, not an add-on.** Agents and streaming chat UI sit next to your pages. You switch providers by changing a `provider:model` string, you test with `mock:echo`, and RAG can start on keyword search before you have an embeddings key.
+- **Safe defaults.** Generated auth middleware fails closed: a protected route stays protected unless you explicitly allow access.
+- **Ready for coding agents.** New apps include `AGENTS.md`, so AI coding tools know the project's conventions without guessing.
+- **A choice of engine without app changes.** Run on the default webpack engine or the Rust-backed Flashpack engine. `dev`, `build` and `start` stay the same.
+
+### What Vista is not
+
+- **Not a campaign to replace Next.js.** If Next.js already serves you well, keep using it. Vista is for people who want the batteries included.
+- **Not a new mental model.** Vista keeps familiar conventions so your knowledge transfers in both directions.
+- **Not tied to one host.** Deploy to Vercel, Cloudflare, Netlify or Render.
+- **Not 1.0 yet.** Vista is in alpha and moving fast, so APIs can change between minor versions.
+
+### Who it's for
+
+Solo developers and small teams who want a React UI, a backend, sign-in and an AI feature in one repo, without spending the first week wiring them together.
+
+More in the docs: [Why Vista](https://vistajs.pages.dev/docs/introduction/why-vista).
 
 ## Which guide do you need?
 

@@ -24,7 +24,7 @@ export default function Index() {
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <a
-                href="https://vista.xyz/docs/env"
+                href="https://vistajs.pages.dev/docs/reference/env"
                 className="inline-flex items-center justify-center rounded-full bg-foreground px-5 py-3 text-sm font-medium text-background transition-colors hover:opacity-90"
               >
                 Open env guide

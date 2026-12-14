@@ -30,6 +30,7 @@ export const metadata: Metadata = {
 
 export default function DocsPage() {
   const navigation = getDocsNavigation();
+  const whyVistaDoc = getDocBySlugParts(['introduction', 'why-vista']);
   const firstStepsDoc = getDocBySlugParts(['getting-started', 'first-steps']);
   const reactAppDoc = getDocBySlugParts(['getting-started', 'react-app']);
   const fullstackDoc = getDocBySlugParts(['getting-started', 'fullstack-app']);
@@ -58,6 +59,22 @@ export default function DocsPage() {
           </code>
           , then grow into APIs, auth, and agents without leaving the same project.
         </p>
+        <blockquote className="border-l-2 border-foreground/20 pl-4 text-[15px] font-medium text-foreground">
+          Build the product, not the stack.
+        </blockquote>
+        <p className="text-[15px] leading-7 text-foreground/70">
+          Vista isn&apos;t trying to replace Next.js. It keeps the conventions you already know and
+          ships the parts every product ends up needing (APIs, auth, AI, RAG, and SEO) as
+          first-party pieces that are designed to work together.
+        </p>
+        {whyVistaDoc ? (
+          <Link
+            href={getDocPath(whyVistaDoc)}
+            className="inline-flex text-[15px] font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            Read why Vista exists →
+          </Link>
+        ) : null}
       </section>
 
       <section className="mt-10 space-y-4">

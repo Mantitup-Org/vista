@@ -1,5 +1,5 @@
 import { sitemap } from 'vista/metadata';
-import { getSiteMapEntries } from '../../lib/site';
+import { absoluteUrl, getSiteMapEntries } from '../../lib/site';
 
 export default function sitemapXml() {
   return sitemap(
@@ -7,7 +7,7 @@ export default function sitemapXml() {
       url: entry.url,
       lastModified: entry.lastModified,
       changeFrequency: 'weekly' as const,
-      priority: entry.url === 'https://vista.xyz' || entry.url === 'https://vista.xyz/' ? 1 : 0.7,
+      priority: entry.url === absoluteUrl('/') ? 1 : 0.7,
     }))
   );
 }

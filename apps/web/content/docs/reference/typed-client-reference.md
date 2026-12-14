@@ -33,7 +33,7 @@ Failed requests throw `VistaClientError` with status, message, path, method, url
 
 ```ts
 try {
-  await client.$post('/users/create', { email: 'hello@vista.xyz' });
+  await client.$post('/users/create', { email: 'mantitup@gmail.com' });
 } catch (error) {
   if (error instanceof Error) {
     console.error(error.message);
