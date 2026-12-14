@@ -18,6 +18,7 @@ What Vista adds is everything a product needs **after** routing. Normally that m
 - **Generators that write code you own.** `vista g auth`, `vista g api-init`, `vista g agent` and `vista g seo` write plain files into your repo. Read them, change them or delete them. Nothing is hidden in the runtime.
 - **AI as a built-in feature, not an add-on.** Agents and streaming chat UI sit next to your pages. You switch providers by changing a `provider:model` string, you test with `mock:echo`, and RAG can start on keyword search before you have an embeddings key.
 - **Safe defaults.** Generated auth middleware fails closed: a protected route stays protected unless you explicitly allow access.
+- **Fast server data by default.** Identical `fetch()` calls in one render run once, concurrent visitors share one API call, and Vista follows your API's `Cache-Control` (including `stale-while-revalidate`).
 - **Ready for coding agents.** New apps include `AGENTS.md`, so AI coding tools know the project's conventions without guessing.
 - **A choice of engine without app changes.** Run on the default webpack engine or the Rust-backed Flashpack engine. `dev`, `build` and `start` stay the same.
 
