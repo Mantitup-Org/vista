@@ -20,6 +20,7 @@ Vista apps are React. Server Components are the default under `app/`. Add `'use 
 - Server `fetch()` already dedupes identical GETs within a render and shares identical in-flight GETs across requests. Do not add your own request cache or `React.cache` wrapper for that.
 - Freshness comes from the API's `Cache-Control` (`max-age`, `s-maxage`, `stale-while-revalidate`). Set those headers in `route.ts` handlers instead of caching in the caller.
 - Use `cache: 'no-store'` for data that must always be live. Requests with `Authorization` or `Cookie` headers are never stored.
+- Stored responses persist in `.vista/.cache/fetch` across restarts and are shared by processes on the same machine. `VISTA_FETCH_CACHE=memory` turns this off; `VISTA_FETCH_CACHE_DIR` moves it. Do not commit or deploy that folder.
 
 ## Config and output
 

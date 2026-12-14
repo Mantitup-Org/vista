@@ -10,6 +10,7 @@ exports.createVistaFetch = createVistaFetch;
 exports.installSegmentFetchPolicyShim = installSegmentFetchPolicyShim;
 exports.clearSegmentFetchCache = clearSegmentFetchCache;
 const request_context_1 = require("./request-context");
+const fetch_cache_store_1 = require("./fetch-cache-store");
 /** Bodies larger than this are streamed to a single caller instead of buffered. */
 const MAX_SHARED_BODY_BYTES = 5 * 1024 * 1024;
 const HTTP_CACHE_MAX_ENTRIES = 500;
@@ -19,6 +20,7 @@ const inFlight = new Map();
 const backgroundRevalidations = new Set();
 const renderMemos = new WeakMap();
 let installed = false;
+let activeDiskStore = null;
 let now = Date.now;
 // ---------------------------------------------------------------------------
 // Request keys
@@ -249,7 +251,24 @@ function applyFetchPolicy(policy, init, input) {
     return nextInit;
 }
 /** Build Vista's server fetch around a base fetch implementation. */
-function createVistaFetch(baseFetch) {
+function createVistaFetch(baseFetch, options = {}) {
+    const diskStore = options.diskStore ?? null;
+    /**
+     * The HTTP-cache entry for a key. Memory first; on a miss, or when the memory copy
+     * is no longer fresh, the disk store may hold a newer copy written by another
+     * process or before a restart.
+     */
+    const readHttpCache = async (key) => {
+        let entry = httpCache.get(key);
+        if (diskStore && (!entry || now() - entry.storedAt >= entry.maxAgeMs)) {
+            const fromDisk = await diskStore.read(key, now());
+            if (fromDisk && (!entry || fromDisk.storedAt > entry.storedAt)) {
+                entry = fromDisk;
+                storeHttpCache(key, fromDisk);
+            }
+        }
+        return entry;
+    };
     /**
      * Fetch over the network, sharing the request with identical in-flight calls.
      * Resolves to a snapshot, or to null when the response had to stay streamed; the
@@ -276,7 +295,9 @@ function createVistaFetch(baseFetch) {
             if (storeInHttpCache) {
                 const policy = getStoragePolicy(snapshot, hasCredentials(key));
                 if (policy) {
-                    storeHttpCache(key, { snapshot, storedAt: startedAt, ...policy });
+                    const entry = { snapshot, storedAt: startedAt, ...policy };
+                    storeHttpCache(key, entry);
+                    diskStore?.write(key, entry);
                 }
             }
             return snapshot;
@@ -341,7 +362,7 @@ function createVistaFetch(baseFetch) {
         const useHttpCache = normalizedInit.cache === undefined || normalizedInit.cache === 'default';
         // 2. HTTP cache from the API's Cache-Control.
         if (useHttpCache && !shouldForceCache(policy, normalizedInit)) {
-            const entry = httpCache.get(key);
+            const entry = await readHttpCache(key);
             if (entry) {
                 const age = now() - entry.storedAt;
                 if (age < entry.maxAgeMs) {
@@ -388,12 +409,16 @@ function installSegmentFetchPolicyShim() {
     if (installed || typeof globalThis.fetch !== 'function') {
         return;
     }
-    globalThis.fetch = createVistaFetch(globalThis.fetch.bind(globalThis));
+    activeDiskStore = (0, fetch_cache_store_1.resolveDefaultDiskStore)();
+    globalThis.fetch = createVistaFetch(globalThis.fetch.bind(globalThis), {
+        diskStore: activeDiskStore,
+    });
     installed = true;
 }
 function clearSegmentFetchCache() {
     forcedFetchCache.clear();
     httpCache.clear();
+    activeDiskStore?.clear();
 }
 /** @internal Test-only hooks. */
 exports.__fetchCacheForTests = {

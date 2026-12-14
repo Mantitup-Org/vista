@@ -1,29 +1,5 @@
-/**
- * Vista server `fetch` layer.
- *
- * Wraps `globalThis.fetch` on the server to make data loading fast by default:
- *
- *  1. Segment fetch policy (`export const fetchCache`) — unchanged behaviour.
- *  2. Per-render deduplication — identical GET requests made while rendering one
- *     request run once; every caller gets its own copy of the response.
- *  3. Request coalescing — identical GET requests in flight at the same moment
- *     (for example many visitors opening the same page) share one upstream call.
- *  4. HTTP caching — responses the API marks cacheable with `Cache-Control`
- *     (`max-age` / `s-maxage`, `stale-while-revalidate`) are reused, and served
- *     stale while a fresh copy loads in the background.
- *
- * Only plain GET/HEAD requests without a body or AbortSignal are shared. The cache
- * key includes every request header, so different credentials never share a
- * response, and responses to requests with `Authorization` are never stored.
- * `cache: 'no-store'` opts a fetch out of everything except per-render dedupe.
- */
-export interface FetchSnapshot {
-    body: Uint8Array;
-    headers: Array<[string, string]>;
-    status: number;
-    statusText: string;
-    url: string;
-}
+import { type FetchCacheDiskStore, type FetchSnapshot } from './fetch-cache-store';
+export type { FetchSnapshot } from './fetch-cache-store';
 /**
  * Key for a shareable request, or null when the request must not be shared:
  * non-GET/HEAD methods, requests with a body, or requests carrying an AbortSignal
@@ -58,8 +34,15 @@ export declare function getStoragePolicy(snapshot: Pick<FetchSnapshot, 'status' 
 export declare function canSnapshot(headers: Pick<Headers, 'get'>): boolean;
 export declare function snapshotToResponse(snapshot: FetchSnapshot): Response;
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+export interface VistaFetchOptions {
+    /**
+     * Persistent store shared across processes and restarts. Omit (tests, edge) for
+     * memory-only caching; installSegmentFetchPolicyShim() passes `.vista/.cache/fetch`.
+     */
+    diskStore?: FetchCacheDiskStore | null;
+}
 /** Build Vista's server fetch around a base fetch implementation. */
-export declare function createVistaFetch(baseFetch: FetchFn): FetchFn;
+export declare function createVistaFetch(baseFetch: FetchFn, options?: VistaFetchOptions): FetchFn;
 export declare function installSegmentFetchPolicyShim(): void;
 export declare function clearSegmentFetchCache(): void;
 /** @internal Test-only hooks. */
@@ -68,4 +51,3 @@ export declare const __fetchCacheForTests: {
     setNow: (fn: (() => number) | null) => void;
     httpCacheSize: () => number;
 };
-export {};

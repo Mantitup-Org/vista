@@ -43,6 +43,19 @@ export async function GET() {
 - Responses marked `private`, `no-store` or `no-cache`, responses that set cookies, `Vary: *`, and non-200 responses.
 - Event streams, NDJSON and other streamed bodies, and bodies over 5 MB. These are passed through as streams.
 
+## Cached responses survive restarts
+
+Stored responses are also written to `.vista/.cache/fetch`. When the server restarts or a deploy rolls out, the first visitors get cached data instead of waiting on your API. Several server processes on one machine (a cluster, PM2, or several containers sharing a volume) share the same folder, so an API response fetched by one process is reused by the others.
+
+- Entries are deleted once they are older than `max-age` plus `stale-while-revalidate`. The folder holds at most 1,000 entries and 256 MB; the oldest are removed first.
+- `vista deploy` never copies `.cache` folders, so cached API responses are not shipped with your build.
+- On a read-only or full disk, Vista keeps the cache in memory only and carries on.
+
+| Variable | Effect |
+| --- | --- |
+| `VISTA_FETCH_CACHE=memory` | Keep the cache in memory only. Nothing is written to disk. |
+| `VISTA_FETCH_CACHE_DIR=/path` | Store the cache in another folder, such as a volume shared by several containers. |
+
 ## Opting out
 
 Use `cache: 'no-store'` on a single call to always reach the API. Identical calls within the same render are still shared, so one page render sees consistent data.
