@@ -9,6 +9,7 @@ exports.cacheLife = cacheLife;
 exports.wrapModuleUseCacheExport = wrapModuleUseCacheExport;
 exports.revalidateTag = revalidateTag;
 exports.revalidatePath = revalidatePath;
+exports.skipRevalidation = skipRevalidation;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const node_async_hooks_1 = require("node:async_hooks");
@@ -267,4 +268,15 @@ function revalidatePath(urlPath) {
     (0, static_cache_1.invalidateCachedPage)(normalized);
     removeStaticArtifacts((0, request_context_1.getRequestContext)()?.vistaDirRoot, normalized);
     (0, request_context_1.recordRevalidatedPath)(normalized);
+}
+/**
+ * Call inside a Server Action that only reads data (search, suggestions, lookups).
+ *
+ * By default, Vista refreshes the current page in the browser after every Server
+ * Action, so mutations show up without a manual `router.refresh()`. Read-only
+ * actions don't need that refresh; `skipRevalidation()` turns it off for this call.
+ * An explicit `revalidatePath()` / `revalidateTag()` in the same action still wins.
+ */
+function skipRevalidation() {
+    (0, request_context_1.markSkipClientRevalidation)();
 }

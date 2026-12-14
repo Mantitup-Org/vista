@@ -13,6 +13,8 @@ import { installModuleCompileHook } from './module-compile-hook';
 import {
   consumeRevalidatedPaths,
   consumeRevalidatedTags,
+  consumeSkipClientRevalidation,
+  getCurrentSegmentConfig,
   runWithRequestContext,
   setCurrentSegmentConfig,
 } from './request-context';
@@ -706,6 +708,11 @@ function startUpstream(): void {
     res.status(status);
     res.setHeader('Content-Type', 'text/x-component');
     res.setHeader('Vary', 'Accept');
+    // Tells the client router how long it may reuse this payload (route `staleTime` export).
+    const staleTime = getCurrentSegmentConfig()?.staleTime;
+    if (typeof staleTime === 'number' && Number.isFinite(staleTime) && staleTime >= 0) {
+      res.setHeader('x-vista-stale-time', String(staleTime));
+    }
 
     for (const chunk of bufferedChunks) {
       res.write(chunk);
@@ -1091,6 +1098,17 @@ function startUpstream(): void {
           const revalidatedTags = consumeRevalidatedTags();
           if (revalidatedTags.length > 0) {
             res.setHeader('x-vista-revalidated-tags', JSON.stringify(revalidatedTags));
+          }
+
+          // The browser refreshes the current page after every action unless the action
+          // called skipRevalidation() (and did not explicitly revalidate anything).
+          const skipClientRevalidation = consumeSkipClientRevalidation();
+          if (
+            skipClientRevalidation &&
+            revalidatedPaths.length === 0 &&
+            revalidatedTags.length === 0
+          ) {
+            res.setHeader('x-vista-revalidate', '0');
           }
 
           res.setHeader('Content-Type', 'text/x-component');

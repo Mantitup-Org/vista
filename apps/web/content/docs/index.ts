@@ -47,6 +47,7 @@ const docsSource: DocsDocSource[] = [
   loadMarkdownDoc('./core-concepts/dynamic-routes-and-slugs.md'),
   loadMarkdownDoc('./core-concepts/api-routes-vs-typed-api.md'),
   loadMarkdownDoc('./core-concepts/typed-api-runtime-flow.md'),
+  loadMarkdownDoc('./core-concepts/navigation-and-revalidation.md'),
   loadMarkdownDoc('./cli-workflow/create-and-generate.md'),
   loadMarkdownDoc('./reference/vista-config-reference.md'),
   loadMarkdownDoc('./reference/env.md'),

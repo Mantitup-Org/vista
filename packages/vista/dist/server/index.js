@@ -6,7 +6,7 @@
  * These functions only work on the server side.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sanitizeRequestHeaderMap = exports.isSafeRedirectLocation = exports.securityHeaders = exports.rateLimit = exports.cors = exports.chain = exports.shouldRunMiddleware = exports.patternToRegExp = exports.buildNextRequest = exports.clearMiddlewareCaches = exports.discoverRouteMiddlewares = exports.discoverGlobalMiddleware = exports.applyMiddlewareResult = exports.runMiddleware = exports.unstable_cache = exports.revalidateTag = exports.revalidatePath = exports.cacheTag = exports.cacheLife = exports.NextResponse = exports.NotFoundError = exports.RedirectError = void 0;
+exports.sanitizeRequestHeaderMap = exports.isSafeRedirectLocation = exports.securityHeaders = exports.rateLimit = exports.cors = exports.chain = exports.shouldRunMiddleware = exports.patternToRegExp = exports.buildNextRequest = exports.clearMiddlewareCaches = exports.discoverRouteMiddlewares = exports.discoverGlobalMiddleware = exports.applyMiddlewareResult = exports.runMiddleware = exports.unstable_cache = exports.skipRevalidation = exports.revalidateTag = exports.revalidatePath = exports.cacheTag = exports.cacheLife = exports.NextResponse = exports.NotFoundError = exports.RedirectError = void 0;
 exports.cookies = cookies;
 exports.headers = headers;
 exports.draftMode = draftMode;
@@ -293,6 +293,7 @@ Object.defineProperty(exports, "cacheLife", { enumerable: true, get: function ()
 Object.defineProperty(exports, "cacheTag", { enumerable: true, get: function () { return cache_1.cacheTag; } });
 Object.defineProperty(exports, "revalidatePath", { enumerable: true, get: function () { return cache_1.revalidatePath; } });
 Object.defineProperty(exports, "revalidateTag", { enumerable: true, get: function () { return cache_1.revalidateTag; } });
+Object.defineProperty(exports, "skipRevalidation", { enumerable: true, get: function () { return cache_1.skipRevalidation; } });
 Object.defineProperty(exports, "unstable_cache", { enumerable: true, get: function () { return cache_1.unstable_cache; } });
 // ============================================================================
 // Middleware System

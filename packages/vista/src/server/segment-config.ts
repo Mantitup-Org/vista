@@ -7,6 +7,7 @@ export const SEGMENT_CONFIG_EXPORTS = [
   'preferredRegion',
   'maxDuration',
   'fetchCache',
+  'staleTime',
 ] as const;
 
 export type SegmentConfigExportName = (typeof SEGMENT_CONFIG_EXPORTS)[number];
@@ -29,6 +30,13 @@ export interface SegmentConfig {
   preferredRegion?: string | string[];
   maxDuration?: number;
   fetchCache?: SegmentFetchCache;
+  /**
+   * Seconds the browser reuses this page from the client router cache before
+   * refetching it. After that it is still shown instantly while a fresh copy loads.
+   * `0` means never show a cached copy: always fetch (real-time pages).
+   * Defaults to 30 when not set.
+   */
+  staleTime?: number;
 }
 
 export interface SegmentConfigIssue {
@@ -279,6 +287,24 @@ export function parseSegmentConfig(
     }
   }
 
+  const rawStaleTime = extractRawExportValue(source, 'staleTime');
+  if (rawStaleTime !== null) {
+    if (/^\d+$/.test(rawStaleTime)) {
+      config.staleTime = Number.parseInt(rawStaleTime, 10);
+    } else {
+      issues.push(
+        createIssue(
+          filePath,
+          'staleTime',
+          `Invalid segment config export "staleTime" in ${path.basename(
+            filePath
+          )}. Expected a non-negative integer (seconds).`,
+          `Use a literal export such as: export const staleTime = 0`
+        )
+      );
+    }
+  }
+
   return { config, issues };
 }
 
@@ -314,6 +340,9 @@ export function mergeSegmentConfigs(
     }
     if (config.fetchCache !== undefined) {
       merged.fetchCache = config.fetchCache;
+    }
+    if (config.staleTime !== undefined) {
+      merged.staleTime = config.staleTime;
     }
   }
 

@@ -303,6 +303,26 @@ async function assertPageContainsWithStatus(baseUrl, routePath, expectedSnippet,
   );
 }
 
+/** POST a no-argument server action and return the response headers the browser sees. */
+async function invokeActionHeaders(baseUrl, routePath, actionId) {
+  const { encodeReply } = resolveFlightClient();
+  const body = await encodeReply([]);
+  const response = await fetch(`${baseUrl}/rsc${routePath}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'text/x-component',
+      'rsc-action': actionId,
+      ...(typeof body === 'string' ? { 'Content-Type': 'text/plain' } : {}),
+    },
+    body,
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`Action request failed (${response.status}) for ${routePath}\n${text}`);
+  }
+  return response.headers;
+}
+
 async function invokeAction(baseUrl, routePath, actionId, args, serverConsumerManifest) {
   const { createFromFetch, encodeReply } = resolveFlightClient();
   const body = await encodeReply(args);
@@ -707,6 +727,64 @@ async function runEngineConformance(engineVariant, port) {
       serverConsumerManifest
     );
     await assertPageContains(server.baseUrl, '/conformance/cache-path', 'cache-path:1');
+
+    // Client-router hints must reach the browser through the RSC proxy.
+    await assertPageContains(server.baseUrl, '/conformance/revalidation', 'revalidation-ready');
+    const staleTimeResponse = await fetch(`${server.baseUrl}/rsc/conformance/revalidation`, {
+      headers: { Accept: 'text/x-component' },
+      cache: 'no-store',
+    });
+    await staleTimeResponse.text();
+    assert.equal(
+      staleTimeResponse.headers.get('x-vista-stale-time'),
+      '0',
+      'Expected the route staleTime export to be sent as x-vista-stale-time'
+    );
+
+    const mutateHeaders = await invokeActionHeaders(
+      server.baseUrl,
+      '/conformance/revalidation',
+      findBuiltActionId(builtServerManifest, {
+        relativePath: path.join('app', 'conformance', 'revalidation', 'actions.js'),
+        kind: 'module-export',
+        exportName: 'mutateRevalidation',
+      })
+    );
+    assert.equal(
+      mutateHeaders.get('x-vista-revalidate'),
+      null,
+      'A plain action must leave automatic client revalidation on'
+    );
+
+    const readOnlyHeaders = await invokeActionHeaders(
+      server.baseUrl,
+      '/conformance/revalidation',
+      findBuiltActionId(builtServerManifest, {
+        relativePath: path.join('app', 'conformance', 'revalidation', 'actions.js'),
+        kind: 'module-export',
+        exportName: 'readOnlyRevalidation',
+      })
+    );
+    assert.equal(
+      readOnlyHeaders.get('x-vista-revalidate'),
+      '0',
+      'skipRevalidation() must send x-vista-revalidate: 0'
+    );
+
+    const tagHeaders = await invokeActionHeaders(
+      server.baseUrl,
+      '/conformance/cache-tag',
+      findBuiltActionId(builtServerManifest, {
+        relativePath: path.join('app', 'conformance', 'cache-tag', 'actions.js'),
+        kind: 'module-export',
+        exportName: 'resetTagCache',
+      })
+    );
+    assert.deepEqual(
+      JSON.parse(tagHeaders.get('x-vista-revalidated-tags') || '[]'),
+      ['conformance-cache-tag'],
+      'Expected revalidated tags to be forwarded to the browser'
+    );
 
     const apiResponse = await fetchJsonResponse(`${server.baseUrl}/conformance/api`);
     assert.equal(apiResponse.json.ok, true);

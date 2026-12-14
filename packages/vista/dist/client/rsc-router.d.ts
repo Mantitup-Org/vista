@@ -77,11 +77,27 @@ export declare const __flightCacheForTests: {
         hardFallback?: boolean;
     }) => Thenable<React.ReactNode>;
     prefetch: (pathname: string, search: string) => void;
+    navigate: (pathname: string, search: string) => {
+        response: Thenable<React.ReactNode>;
+        revalidation: Thenable<React.ReactNode> | null;
+    };
     has: (pathname: string, search: string) => boolean;
+    entry: (pathname: string, search: string) => FlightCacheEntry;
+    clear: () => void;
     markNavigation: (pathname: string, search: string) => void;
     setCreateFromFetch: (fn: CreateFromFetch | null) => void;
+    setNow: (fn: (() => number) | null) => void;
     reset: () => void;
 };
+interface FlightCacheEntry {
+    response: Thenable<React.ReactNode>;
+    /** When the request for this payload started. */
+    fetchedAt: number;
+    staleTimeMs: number;
+    status: 'pending' | 'fulfilled';
+    /** In-flight background refresh, if any. */
+    revalidation: Thenable<React.ReactNode> | null;
+}
 /** Scroll to a #hash target when present, otherwise to the top (unless disabled). */
 export declare function scrollAfterNavigation(hash: string, scroll: boolean): void;
 export interface RSCRouterProps {

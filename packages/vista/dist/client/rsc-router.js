@@ -50,6 +50,7 @@ exports.RSCRouter = RSCRouter;
 exports.useRSCRouter = useRSCRouter;
 const jsx_runtime_1 = require("react/jsx-runtime");
 const React = __importStar(require("react"));
+const action_revalidation_1 = require("./action-revalidation");
 let _createFromFetch = null;
 function getCreateFromFetch() {
     if (!_createFromFetch) {
@@ -101,24 +102,81 @@ exports.RSCRouterContext = React.createContext(null);
 exports.__flightCacheForTests = {
     fetch: (pathname, search, options) => fetchFlight(pathname, search, options),
     prefetch: (pathname, search) => prefetchFlight(pathname, search),
+    navigate: (pathname, search) => resolveNavigation(pathname, search),
     has: (pathname, search) => flightCache.has(cacheKey(pathname, search)),
+    entry: (pathname, search) => flightCache.get(cacheKey(pathname, search)),
+    clear: () => clearFlightCache(),
     markNavigation: (pathname, search) => markNavigation(pathname, search),
     setCreateFromFetch: (fn) => {
         _createFromFetch = fn;
+    },
+    setNow: (fn) => {
+        now = fn ?? Date.now;
     },
     reset: () => {
         flightCache.clear();
         activeNavigationKey = null;
         hasClientNavigated = false;
+        now = Date.now;
     },
 };
 // ---------------------------------------------------------------------------
-// Flight cache — simple in-memory LRU cache keyed by pathname+search
+// Flight cache — in-memory LRU of Flight payloads keyed by pathname+search
+//
+// Freshness model (stale-while-revalidate):
+//   - age < staleTime           → reused as is (no request)
+//   - staleTime ≤ age < MAX_AGE → shown instantly, refreshed in the background
+//   - age ≥ MAX_AGE             → dropped; the next visit fetches normally
+// staleTime comes from the route's `export const staleTime` (x-vista-stale-time
+// header) and defaults to 30s. staleTime 0 disables reuse: always fetch.
 // ---------------------------------------------------------------------------
 const CACHE_MAX = 50;
+const DEFAULT_STALE_TIME_MS = 30_000;
+const MAX_AGE_MS = 5 * 60_000;
 const flightCache = new Map();
+let now = Date.now;
 function cacheKey(pathname, search) {
     return pathname + search;
+}
+function parseStaleTimeHeader(value) {
+    if (value === null || value === undefined || value === '')
+        return null;
+    const seconds = Number(value);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+}
+/** Return the cached entry for a key, dropping it once it is too old to show. */
+function readEntry(key) {
+    const entry = flightCache.get(key);
+    if (!entry)
+        return undefined;
+    if (entry.status === 'fulfilled' && now() - entry.fetchedAt >= MAX_AGE_MS) {
+        flightCache.delete(key);
+        return undefined;
+    }
+    return entry;
+}
+/** Pending requests count as fresh, so concurrent callers share one request. */
+function isFresh(entry) {
+    if (entry.status === 'pending')
+        return true;
+    return now() - entry.fetchedAt < entry.staleTimeMs;
+}
+/** A stale entry that may still be shown while a fresh copy loads. */
+function canServeStale(entry) {
+    return entry.status === 'fulfilled' && entry.staleTimeMs > 0;
+}
+function storeEntry(key, entry) {
+    flightCache.delete(key);
+    if (flightCache.size >= CACHE_MAX) {
+        const oldestKey = flightCache.keys().next().value;
+        if (oldestKey !== undefined)
+            flightCache.delete(oldestKey);
+    }
+    flightCache.set(key, entry);
+}
+/** Drop every cached page (after a mutation, any of them may show old data). */
+function clearFlightCache() {
+    flightCache.clear();
 }
 // Import callServer lazily to avoid circular dependency issues
 let _callServer = null;
@@ -181,15 +239,22 @@ function recoverWithDocumentLoad(url) {
     }
     hardNavigate(url);
 }
-function fetchFlight(pathname, search, options = {}) {
+/**
+ * Start a Flight request. The returned entry is not cached yet; callers decide whether
+ * it replaces the current entry now (normal fetch) or only once it succeeds (refresh).
+ */
+function requestFlight(pathname, search, hardFallback) {
     const key = cacheKey(pathname, search);
-    const cached = flightCache.get(key);
-    if (cached)
-        return cached;
     const create = getCreateFromFetch();
     const requestUrl = flightRequestUrl(pathname, search);
-    const hardFallback = options.hardFallback !== false;
-    const thenable = create(fetch(requestUrl, {
+    const entry = {
+        response: null,
+        fetchedAt: now(),
+        staleTimeMs: DEFAULT_STALE_TIME_MS,
+        status: 'pending',
+        revalidation: null,
+    };
+    entry.response = create(fetch(requestUrl, {
         headers: { Accept: 'text/x-component' },
     }).then((response) => {
         const contentType = response.headers.get('content-type') || '';
@@ -201,33 +266,84 @@ function fetchFlight(pathname, search, options = {}) {
             }
             throw new Error(`Flight request failed (${response.status}): ${requestUrl}`);
         }
+        const staleTimeMs = parseStaleTimeHeader(response.headers.get('x-vista-stale-time'));
+        if (staleTimeMs !== null)
+            entry.staleTimeMs = staleTimeMs;
         return response;
     }), { callServer: getCallServer() });
-    // Never keep a failed payload: otherwise one failed prefetch (network blip, deploy in
-    // progress) turns every later click on that link into a full page reload.
-    Promise.resolve(thenable).catch(() => {
-        if (flightCache.get(key) === thenable) {
+    Promise.resolve(entry.response).then(() => {
+        entry.status = 'fulfilled';
+    }, () => {
+        // Never keep a failed payload: otherwise one failed prefetch (network blip, deploy
+        // in progress) turns every later click on that link into a full page reload.
+        if (flightCache.get(key) === entry) {
             flightCache.delete(key);
         }
     });
-    // Evict oldest if over limit
-    if (flightCache.size >= CACHE_MAX) {
-        const firstKey = flightCache.keys().next().value;
-        if (firstKey !== undefined)
-            flightCache.delete(firstKey);
+    return entry;
+}
+/** Return a fresh (or in-flight) payload for a URL, fetching when there is none. */
+function fetchFlight(pathname, search, options = {}) {
+    const key = cacheKey(pathname, search);
+    const cached = readEntry(key);
+    if (cached && isFresh(cached))
+        return cached.response;
+    const entry = requestFlight(pathname, search, options.hardFallback !== false);
+    storeEntry(key, entry);
+    return entry.response;
+}
+/**
+ * Refresh a stale entry in the background. The old payload stays cached (and visible)
+ * until the new one has loaded; a failed refresh keeps the old payload.
+ */
+function revalidateEntry(pathname, search, stale) {
+    if (stale.revalidation)
+        return stale.revalidation;
+    const key = cacheKey(pathname, search);
+    const next = requestFlight(pathname, search, false);
+    stale.revalidation = next.response;
+    Promise.resolve(next.response).then(() => {
+        stale.revalidation = null;
+        // Only replace the entry we refreshed; a newer request may have taken its place.
+        if (flightCache.get(key) === stale) {
+            storeEntry(key, next);
+        }
+    }, () => {
+        stale.revalidation = null;
+    });
+    return next.response;
+}
+/**
+ * What a navigation should render: the payload to show now, plus a background refresh
+ * to swap in when the shown payload is stale (stale-while-revalidate).
+ */
+function resolveNavigation(pathname, search) {
+    const key = cacheKey(pathname, search);
+    const cached = readEntry(key);
+    if (cached && !isFresh(cached) && canServeStale(cached)) {
+        return { response: cached.response, revalidation: revalidateEntry(pathname, search, cached) };
     }
-    flightCache.set(key, thenable);
-    return thenable;
+    return { response: fetchFlight(pathname, search), revalidation: null };
 }
 /** Evict a specific cache entry (used on refresh) */
 function evictFlight(pathname, search) {
     flightCache.delete(cacheKey(pathname, search));
 }
-/** Prefetch without blocking — fire-and-forget */
+/**
+ * Prefetch without blocking — fire-and-forget. A stale entry is refreshed in the
+ * background (keeping the old copy available) so the click shows current data.
+ */
 function prefetchFlight(pathname, search) {
     const key = cacheKey(pathname, search);
-    if (flightCache.has(key))
-        return;
+    const cached = readEntry(key);
+    if (cached) {
+        if (isFresh(cached))
+            return;
+        if (canServeStale(cached)) {
+            revalidateEntry(pathname, search, cached);
+            return;
+        }
+    }
     fetchFlight(pathname, search, { hardFallback: false });
 }
 /** Scroll to a #hash target when present, otherwise to the top (unless disabled). */
@@ -302,23 +418,74 @@ function RSCRouter({ initialResponse, initialPathname }) {
     React.useEffect(() => {
         const initialKey = cacheKey(initialPathname || (typeof window !== 'undefined' ? window.location.pathname : '/'), typeof window !== 'undefined' ? window.location.search : '');
         if (!flightCache.has(initialKey)) {
-            flightCache.set(initialKey, initialResponse);
+            const entry = {
+                response: initialResponse,
+                fetchedAt: now(),
+                staleTimeMs: DEFAULT_STALE_TIME_MS,
+                status: 'pending',
+                revalidation: null,
+            };
+            Promise.resolve(initialResponse).then(() => {
+                entry.status = 'fulfilled';
+            }, () => {
+                if (flightCache.get(initialKey) === entry)
+                    flightCache.delete(initialKey);
+            });
+            storeEntry(initialKey, entry);
         }
     }, [initialPathname, initialResponse]);
+    /** Swap in a background refresh once it loads, if the user is still on that page. */
+    const swapInWhenReady = React.useCallback((pathnameKey, revalidation) => {
+        if (!revalidation)
+            return;
+        Promise.resolve(revalidation).then(() => {
+            if (cacheKey(window.location.pathname, window.location.search) !== pathnameKey)
+                return;
+            startTransition(() => {
+                setFlightResponse(revalidation);
+            });
+        }, () => {
+            // Keep showing the cached page; the next visit retries.
+        });
+    }, []);
     // Handle browser back/forward
     React.useEffect(() => {
         const onPopState = () => {
             const newPath = window.location.pathname;
             const newSearch = window.location.search;
             markNavigation(newPath, newSearch);
+            const { response, revalidation } = resolveNavigation(newPath, newSearch);
             startTransition(() => {
                 setPathname(newPath);
                 setSearchParams(new URLSearchParams(newSearch));
-                setFlightResponse(fetchFlight(newPath, newSearch));
+                setFlightResponse(response);
             });
+            swapInWhenReady(cacheKey(newPath, newSearch), revalidation);
         };
         window.addEventListener('popstate', onPopState);
         return () => window.removeEventListener('popstate', onPopState);
+    }, [swapInWhenReady]);
+    // After a Server Action, refresh the current page and drop every cached page:
+    // the mutation may have changed data shown anywhere (Remix-style revalidation).
+    React.useEffect(() => {
+        const onActionComplete = (event) => {
+            const detail = event.detail;
+            if (!detail?.revalidate)
+                return;
+            const curPath = window.location.pathname;
+            const curSearch = window.location.search;
+            clearFlightCache();
+            recordRuntimeTrace('rsc-action-revalidate', {
+                url: `${curPath}${curSearch}`,
+                paths: detail.paths,
+                tags: detail.tags,
+            });
+            startTransition(() => {
+                setFlightResponse(fetchFlight(curPath, curSearch, { hardFallback: false }));
+            });
+        };
+        document.addEventListener(action_revalidation_1.SERVER_ACTION_COMPLETE_EVENT, onActionComplete);
+        return () => document.removeEventListener(action_revalidation_1.SERVER_ACTION_COMPLETE_EVENT, onActionComplete);
     }, []);
     // Navigation methods
     const navigate = React.useCallback((url, mode, options) => {
@@ -335,13 +502,16 @@ function RSCRouter({ initialResponse, initialPathname }) {
         // jump to the top while the next one loaded) and honour #hash targets.
         pendingScrollRef.current = { scroll: options?.scroll !== false, hash: parsed.hash };
         markNavigation(newPath, newSearch);
+        // A cached page shows instantly; if it is stale, a fresh copy swaps in when ready.
+        const { response, revalidation } = resolveNavigation(newPath, newSearch);
         startTransition(() => {
             setPathname(newPath);
             setSearchParams(new URLSearchParams(newSearch));
-            setFlightResponse(fetchFlight(newPath, newSearch));
+            setFlightResponse(response);
             setNavigationId((id) => id + 1);
         });
-    }, []);
+        swapInWhenReady(cacheKey(newPath, newSearch), revalidation);
+    }, [swapInWhenReady]);
     React.useEffect(() => {
         const pending = pendingScrollRef.current;
         if (!pending || typeof window === 'undefined')
