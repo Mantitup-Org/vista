@@ -15,6 +15,12 @@ Vista apps are React. Server Components are the default under `app/`. Add `'use 
 
 `'use client'` may live in `app/`, `components/`, `utils/`, `lib/`, or `src/`. The client manifest scans those roots.
 
+## Server fetch
+
+- Server `fetch()` already dedupes identical GETs within a render and shares identical in-flight GETs across requests. Do not add your own request cache or `React.cache` wrapper for that.
+- Freshness comes from the API's `Cache-Control` (`max-age`, `s-maxage`, `stale-while-revalidate`). Set those headers in `route.ts` handlers instead of caching in the caller.
+- Use `cache: 'no-store'` for data that must always be live. Requests with `Authorization` or `Cookie` headers are never stored.
+
 ## Config and output
 
 - `vista.config.ts` selects the engine with `engine.variant`: `'default'` or `'flashpack'`.
