@@ -146,8 +146,25 @@ function startFlightDev() {
     });
 }
 
+/**
+ * Warn when files from `vista g` are behind a template fix (see vista-generated.json).
+ * Dev only warns. Build stops on a missing critical fix unless --allow-outdated-generated.
+ */
+function checkGeneratedFiles(mode) {
+  try {
+    const { checkGeneratedFilesForCommand } = require('../dist/bin/generate');
+    const allowOutdated =
+      flags.includes('--allow-outdated-generated') || process.env.VISTA_ALLOW_OUTDATED_GENERATED === '1';
+    const { blocked } = checkGeneratedFilesForCommand(process.cwd(), mode, { allowOutdated });
+    if (blocked) process.exit(1);
+  } catch {
+    // Never let the check itself break dev or build.
+  }
+}
+
 if (command === 'dev') {
   forceRuntimeEnv('development');
+  checkGeneratedFiles('dev');
   if (process.env.VISTA_ENGINE === 'flashpack') {
     const { runFlashpackEngineCommand } = require('../dist/flashpack/command');
     runFlashpackEngineCommand('dev', {
@@ -164,6 +181,7 @@ if (command === 'dev') {
 } else if (command === 'build') {
   forceRuntimeEnv('production');
   console.log(`[vista] Engine: ${process.env.VISTA_ENGINE}`);
+  checkGeneratedFiles('build');
   const { buildRSC } = require('../dist/bin/build-rsc');
 
   buildRSC(false)
@@ -226,7 +244,7 @@ if (command === 'dev') {
   console.log('  build   Create production build');
   console.log('  start   Start production server');
   console.log('  deploy  Build and deploy to a hosting platform');
-  console.log('  g       Generate typed API scaffolds (api-init, router, procedure)');
+  console.log('  g       Generate files (api-init, router, procedure, agent, auth, seo, update)');
   console.log('  bind    Classify a route and, with --flashpack, bind the Rust crates');
   console.log('');
   console.log('Options:');
@@ -236,6 +254,7 @@ if (command === 'dev') {
   console.log('  --webpack   Alias of --default-engine');
   console.log('  deploy --target <platform>   Deploy to render, vercel, cloudflare, netlify, or docker');
   console.log('  deploy --dry-run             Validate and emit deploy artifacts only');
+  console.log('  build --allow-outdated-generated   Build even if generated code misses a critical fix');
   console.log('');
   console.log('Examples:');
   console.log('  vista dev            # Start Flight RSC/SSR dev server');

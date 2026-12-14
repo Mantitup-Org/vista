@@ -1,6 +1,21 @@
 import fs from 'fs';
 import path from 'path';
 import { isSrcAppLayout, resolveAppDir, resolveComponentsDir } from '../server/app-dir';
+import {
+  GENERATED_MANIFEST_FILE,
+  checkGeneratedFiles,
+  diffLines,
+  emptyGeneratedManifest,
+  formatGeneratedReport,
+  hashGeneratedContent,
+  readGeneratedManifest,
+  toManifestPath,
+  writeGeneratedManifest,
+  type GeneratedAdvisory,
+  type GeneratedManifest,
+  type TemplateArgs,
+  type TemplateRegistry,
+} from './generated-manifest';
 
 function getRelativeImportPath(fromDir: string, targetFileWithoutExt: string): string {
   let rel = path.relative(fromDir, targetFileWithoutExt).replace(/\\/g, '/');
@@ -10,13 +25,15 @@ function getRelativeImportPath(fromDir: string, targetFileWithoutExt: string): s
   return rel;
 }
 
-type GenerateCommand = 'api-init' | 'router' | 'procedure' | 'agent' | 'auth' | 'seo';
+type GenerateCommand = 'api-init' | 'router' | 'procedure' | 'agent' | 'auth' | 'seo' | 'update';
 type ProcedureMethod = 'get' | 'post';
 
 interface RunGenerateOptions {
   cwd?: string;
   log?: (message: string) => void;
   error?: (message: string) => void;
+  /** Override the template registry (tests). */
+  templates?: TemplateRegistry;
 }
 
 interface WriteResult {
@@ -628,6 +645,174 @@ function renderSeoManifest(): string {
   ].join('\n');
 }
 
+/**
+ * Every whole file `vista g` writes, by template id. Bump a template's `version`
+ * whenever its output changes, so apps generated earlier learn about it.
+ */
+export const GENERATED_TEMPLATES: TemplateRegistry = {
+  'api/typed-entry': { version: 1, render: () => renderApiInitEntrypoint() },
+  'api/root-router': { version: 1, render: () => renderRootRouter() },
+  'api/router': { version: 1, render: (args) => renderRouter(args.name) },
+  'api/procedure': {
+    version: 1,
+    render: (args) => renderProcedure(args.name, args.method === 'post' ? 'post' : 'get'),
+  },
+  'agent/agent': { version: 1, render: (args) => renderAgent(args.name) },
+  'agent/route': { version: 1, render: (args) => renderAgentRoute(args.name) },
+  'agent/guide': { version: 1, render: () => renderAppAgentsGuide() },
+  'auth/config': { version: 1, render: () => renderAuthConfig() },
+  'auth/route': { version: 1, render: (args) => renderAuthRoute(args.authImportPath) },
+  'auth/middleware': { version: 1, render: (args) => renderAuthMiddleware(args.authImportPath) },
+  'auth/session-provider': { version: 1, render: () => renderAuthSessionProvider() },
+  'auth/signin-page': { version: 1, render: () => renderSignInPage() },
+  'auth/account-page': { version: 1, render: (args) => renderAccountPage(args.authImportPath) },
+  'seo/robots': { version: 1, render: () => renderSeoRobots() },
+  'seo/sitemap': { version: 1, render: () => renderSeoSitemap() },
+  'seo/manifest': { version: 1, render: () => renderSeoManifest() },
+};
+
+/**
+ * Fixes in generated templates that existing apps need to apply. Add an entry
+ * when a template version fixes a bug; `critical` stops `vista build` until the
+ * app has the fix (or passes --allow-outdated-generated).
+ */
+export const GENERATED_ADVISORIES: GeneratedAdvisory[] = [];
+
+/** Writes generated files and records the ones it creates in the manifest. */
+function createGeneratedWriter(cwd: string, templates: TemplateRegistry) {
+  const manifest: GeneratedManifest = readGeneratedManifest(cwd) ?? emptyGeneratedManifest();
+  let changed = false;
+
+  return {
+    write(relativePath: string, templateId: string, args: TemplateArgs = {}): WriteResult {
+      const template = templates[templateId];
+      const content = template.render(args);
+      const result = writeFileIfMissing(cwd, relativePath, content);
+      if (result.created) {
+        manifest.files[toManifestPath(cwd, result.path)] = {
+          template: templateId,
+          templateVersion: template.version,
+          args,
+          hash: hashGeneratedContent(content),
+        };
+        changed = true;
+      }
+      return result;
+    },
+    save(): void {
+      if (changed) writeGeneratedManifest(cwd, manifest);
+    },
+  };
+}
+
+function runGeneratedUpdate(
+  cwd: string,
+  args: string[],
+  templates: TemplateRegistry,
+  log: (message: string) => void,
+  error: (message: string) => void
+): number {
+  const manifest = readGeneratedManifest(cwd);
+  if (!manifest) {
+    log(`No ${GENERATED_MANIFEST_FILE} found. Files generated before Vista recorded them can't be checked.`);
+    return 0;
+  }
+
+  const acceptIndex = args.indexOf('--accept');
+  if (acceptIndex !== -1) {
+    const target = (args[acceptIndex + 1] || '').replace(/\\/g, '/');
+    const entry = manifest.files[target];
+    if (!target || !entry) {
+      error(`"${target}" is not in ${GENERATED_MANIFEST_FILE}. Example: vista g update --accept middleware.ts`);
+      return 1;
+    }
+    const template = templates[entry.template];
+    if (!template) {
+      error(`Template ${entry.template} no longer exists.`);
+      return 1;
+    }
+    // Record the new version as applied. The hash stays that of the generated
+    // output, so the user's own edits are never treated as safe to overwrite.
+    const nextContent = template.render(entry.args);
+    manifest.files[target] = { ...entry, templateVersion: template.version, hash: hashGeneratedContent(nextContent) };
+    writeGeneratedManifest(cwd, manifest);
+    log(`accepted ${target} at ${entry.template} v${template.version}`);
+    return 0;
+  }
+
+  const report = checkGeneratedFiles(cwd, templates, []);
+  if (report.outdated.length === 0) {
+    log('All generated files are up to date.');
+    return 0;
+  }
+
+  for (const item of report.outdated) {
+    const template = templates[item.entry.template];
+    const nextContent = template.render(item.entry.args);
+    const absolutePath = path.join(cwd, item.file);
+    if (item.state === 'untouched') {
+      fs.writeFileSync(absolutePath, nextContent, 'utf8');
+      manifest.files[item.file] = {
+        ...item.entry,
+        templateVersion: template.version,
+        hash: hashGeneratedContent(nextContent),
+      };
+      log(`updated ${item.file} (${item.entry.template} v${item.entry.templateVersion} -> v${template.version})`);
+    } else {
+      log(`review ${item.file}: you edited it, so apply this change by hand:`);
+      const current = fs.readFileSync(absolutePath, 'utf8');
+      for (const line of diffLines(current, nextContent)) log(`  ${line}`);
+      log(`  then run: vista g update --accept ${item.file}`);
+    }
+  }
+  writeGeneratedManifest(cwd, manifest);
+  return 0;
+}
+
+export interface GeneratedCheckOptions {
+  allowOutdated?: boolean;
+  log?: (message: string) => void;
+  error?: (message: string) => void;
+  templates?: TemplateRegistry;
+  advisories?: GeneratedAdvisory[];
+}
+
+/**
+ * Run by `vista dev` and `vista build`. Dev only warns. Build returns
+ * `{ blocked: true }` when a critical fix is missing, unless allowOutdated.
+ */
+export function checkGeneratedFilesForCommand(
+  cwd: string,
+  mode: 'dev' | 'build',
+  options: GeneratedCheckOptions = {}
+): { blocked: boolean } {
+  const log = options.log ?? console.warn;
+  const error = options.error ?? console.error;
+  let report;
+  try {
+    report = checkGeneratedFiles(
+      cwd,
+      options.templates ?? GENERATED_TEMPLATES,
+      options.advisories ?? GENERATED_ADVISORIES
+    );
+  } catch {
+    return { blocked: false };
+  }
+
+  const lines = formatGeneratedReport(report);
+  if (lines.length === 0) return { blocked: false };
+
+  if (mode === 'build' && report.hasCritical && !options.allowOutdated) {
+    lines.forEach((line) => error(line));
+    error('[vista] Build stopped: a critical fix is missing from your generated code.');
+    error('[vista] Run `vista g update`, or build anyway with --allow-outdated-generated.');
+    return { blocked: true };
+  }
+
+  lines.forEach((line) => log(line));
+  return { blocked: false };
+}
+
 function printGenerateUsage(log: (message: string) => void): void {
   log('Vista generator usage:');
   log('  vista g api-init');
@@ -636,6 +821,7 @@ function printGenerateUsage(log: (message: string) => void): void {
   log('  vista g agent <name>');
   log('  vista g auth');
   log('  vista g seo');
+  log('  vista g update [--accept <file>]');
 }
 
 export async function runGenerateCommand(
@@ -647,10 +833,16 @@ export async function runGenerateCommand(
   const error = options.error ?? console.error;
 
   const command = (args[0] || '').toLowerCase() as GenerateCommand;
-  if (!command || !['api-init', 'router', 'procedure', 'agent', 'auth', 'seo'].includes(command)) {
+  if (!command || !['api-init', 'router', 'procedure', 'agent', 'auth', 'seo', 'update'].includes(command)) {
     printGenerateUsage(log);
     return 1;
   }
+
+  const templates = options.templates ?? GENERATED_TEMPLATES;
+  if (command === 'update') {
+    return runGeneratedUpdate(cwd, args.slice(1), templates, log, error);
+  }
+  const writer = createGeneratedWriter(cwd, templates);
 
   // Write generated files into the resolved app/components dirs (supports src/app layout).
   const appDirRelative = path.relative(cwd, resolveAppDir(cwd));
@@ -658,14 +850,14 @@ export async function runGenerateCommand(
 
   if (command === 'api-init') {
     const writes = [
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'api', 'typed.ts'), renderApiInitEntrypoint()),
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'api', 'routers', 'index.ts'), renderRootRouter()),
-      writeFileIfMissing(
-        cwd,
-        path.join(appDirRelative, 'api', 'procedures', 'health.ts'),
-        renderProcedure('health', 'get')
-      ),
+      writer.write(path.join(appDirRelative, 'api', 'typed.ts'), 'api/typed-entry'),
+      writer.write(path.join(appDirRelative, 'api', 'routers', 'index.ts'), 'api/root-router'),
+      writer.write(path.join(appDirRelative, 'api', 'procedures', 'health.ts'), 'api/procedure', {
+        name: 'health',
+        method: 'get',
+      }),
     ];
+    writer.save();
 
     const configState = ensureTypedApiEnabledInConfig(cwd);
 
@@ -702,11 +894,10 @@ export async function runGenerateCommand(
       return 1;
     }
 
-    const result = writeFileIfMissing(
-      cwd,
-      path.join(appDirRelative, 'api', 'routers', `${safeName}.ts`),
-      renderRouter(safeName)
-    );
+    const result = writer.write(path.join(appDirRelative, 'api', 'routers', `${safeName}.ts`), 'api/router', {
+      name: safeName,
+    });
+    writer.save();
     const relativePath = path.relative(cwd, result.path).replace(/\\/g, '/');
     log(`${result.created ? 'created' : 'skipped'} ${relativePath}`);
     return 0;
@@ -731,11 +922,12 @@ export async function runGenerateCommand(
       return 1;
     }
 
-    const result = writeFileIfMissing(
-      cwd,
+    const result = writer.write(
       path.join(appDirRelative, 'api', 'procedures', `${safeName}.ts`),
-      renderProcedure(safeName, methodArg)
+      'api/procedure',
+      { name: safeName, method: methodArg }
     );
+    writer.save();
     const relativePath = path.relative(cwd, result.path).replace(/\\/g, '/');
     log(`${result.created ? 'created' : 'skipped'} ${relativePath}`);
     return 0;
@@ -754,17 +946,16 @@ export async function runGenerateCommand(
       return 1;
     }
 
-    const agentFile = writeFileIfMissing(
-      cwd,
-      path.join(appDirRelative, 'agents', safeName, 'agent.ts'),
-      renderAgent(safeName)
-    );
-    const routeFile = writeFileIfMissing(
-      cwd,
+    const agentFile = writer.write(path.join(appDirRelative, 'agents', safeName, 'agent.ts'), 'agent/agent', {
+      name: safeName,
+    });
+    const routeFile = writer.write(
       path.join(appDirRelative, 'api', 'agents', safeName, 'route.ts'),
-      renderAgentRoute(safeName)
+      'agent/route',
+      { name: safeName }
     );
-    const guideFile = writeFileIfMissing(cwd, path.join(appDirRelative, 'AGENTS.md'), renderAppAgentsGuide());
+    const guideFile = writer.write(path.join(appDirRelative, 'AGENTS.md'), 'agent/guide');
+    writer.save();
 
     [agentFile, routeFile, guideFile].forEach((res) => {
       const relativePath = path.relative(cwd, res.path).replace(/\\/g, '/');
@@ -805,30 +996,19 @@ export async function runGenerateCommand(
     const authImportFromMiddleware = getRelativeImportPath(middlewareDirAbsolute, authTargetNoExt);
 
     const writes = [
-      writeFileIfMissing(cwd, authFileRelative, renderAuthConfig()),
-      writeFileIfMissing(
-        cwd,
-        path.join(appDirRelative, 'api', 'auth', '[...vista]', 'route.ts'),
-        renderAuthRoute(authImportFromRoute)
-      ),
-      writeFileIfMissing(
-        cwd,
-        middlewareFileRelative,
-        renderAuthMiddleware(authImportFromMiddleware)
-      ),
-      writeFileIfMissing(
-        cwd,
-        path.join(componentsDirRelative, 'auth-session-provider.tsx'),
-        renderAuthSessionProvider()
-      ),
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'signin', 'page.tsx'), renderSignInPage()),
-      writeFileIfMissing(
-        cwd,
-        path.join(appDirRelative, 'account', 'page.tsx'),
-        renderAccountPage(authImportFromAccount)
-      ),
+      writer.write(authFileRelative, 'auth/config'),
+      writer.write(path.join(appDirRelative, 'api', 'auth', '[...vista]', 'route.ts'), 'auth/route', {
+        authImportPath: authImportFromRoute,
+      }),
+      writer.write(middlewareFileRelative, 'auth/middleware', { authImportPath: authImportFromMiddleware }),
+      writer.write(path.join(componentsDirRelative, 'auth-session-provider.tsx'), 'auth/session-provider'),
+      writer.write(path.join(appDirRelative, 'signin', 'page.tsx'), 'auth/signin-page'),
+      writer.write(path.join(appDirRelative, 'account', 'page.tsx'), 'auth/account-page', {
+        authImportPath: authImportFromAccount,
+      }),
       writeFileIfMissing(cwd, '.env.example', renderEnvExample()),
     ];
+    writer.save();
     writes.forEach((result) => {
       const relativePath = path.relative(cwd, result.path).replace(/\\/g, '/');
       log(`${result.created ? 'created' : 'skipped'} ${relativePath}`);
@@ -843,10 +1023,11 @@ export async function runGenerateCommand(
 
   if (command === 'seo') {
     const writes = [
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'robots.ts'), renderSeoRobots()),
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'sitemap.ts'), renderSeoSitemap()),
-      writeFileIfMissing(cwd, path.join(appDirRelative, 'manifest.ts'), renderSeoManifest()),
+      writer.write(path.join(appDirRelative, 'robots.ts'), 'seo/robots'),
+      writer.write(path.join(appDirRelative, 'sitemap.ts'), 'seo/sitemap'),
+      writer.write(path.join(appDirRelative, 'manifest.ts'), 'seo/manifest'),
     ];
+    writer.save();
     writes.forEach((result) => {
       const relativePath = path.relative(cwd, result.path).replace(/\\/g, '/');
       log(`${result.created ? 'created' : 'skipped'} ${relativePath}`);

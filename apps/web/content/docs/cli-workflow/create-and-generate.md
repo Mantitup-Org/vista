@@ -4,7 +4,7 @@ slug: "create-and-generate"
 title: "Create and Generate"
 summary: "Use `create-vista-app` for fast project bootstrap, then add new modules with a repeatable CLI-driven workflow."
 order: 1
-updatedAt: "2026-03-04"
+updatedAt: "2026-12-14"
 ---
 
 ## Bootstrap App
@@ -62,11 +62,36 @@ vista g procedure <name> [get|post]
 vista g agent <name>
 vista g auth
 vista g seo
+vista g update
 ```
 
 `vista g auth` writes `auth.ts`, the catch-all auth route, `/signin`, `/account`, fail-closed `middleware.ts`, a `SessionProvider` wrapper, and `.env.example`. Set `AUTH_SECRET` before signing in. Credentials sign-in POSTs; OAuth keeps `callbackUrl`.
 
 `vista g seo` writes `app/robots.ts`, `app/sitemap.ts`, and `app/manifest.ts` using `vista/metadata` helpers (`/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`). New apps from `create-vista-app` already include robots/sitemap and OG defaults — see [Metadata and SEO](/docs/seo/metadata).
+
+## Keeping generated files up to date
+
+Generated files are yours to read and change. Most security logic lives in the `vista` package and updates with it, but a later Vista release can also fix something inside a generated file. To catch that, `vista g` records each file it writes in `vista-generated.json` at the project root. Commit this file.
+
+Each entry stores the template the file came from, the template's version, and a hash of what was written. The hash lets Vista tell a file you never changed from one you edited.
+
+- `vista dev` prints a warning when a generated file is behind its template, and keeps running.
+- `vista build` (and `vista deploy`) stops when a **critical** security fix is missing. To build anyway, pass `--allow-outdated-generated` or set `VISTA_ALLOW_OUTDATED_GENERATED=1`.
+
+To apply updates:
+
+```bash
+vista g update
+```
+
+- Files you never changed are replaced with the new version.
+- Files you edited are left alone. Vista prints a diff of what changed in the template so you can apply it by hand, then mark the file as reviewed:
+
+```bash
+vista g update --accept middleware.ts
+```
+
+Apps generated before Vista kept this record have no `vista-generated.json`, so their files are not checked.
 
 ## Typed Starter
 
