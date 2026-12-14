@@ -5,6 +5,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { AppProviders } from '@/components/app-providers';
 import { ThemeScript } from '@/components/theme-script';
+import { MobileBlock } from '@/components/mobile-block';
 import { JsonLd } from 'vista/metadata';
 import {
   absoluteUrl,
@@ -120,8 +121,9 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-background text-foreground antialiased`}
         suppressHydrationWarning
       >
+        <MobileBlock />
         <AppProviders>
-          <div className="flex min-h-screen flex-col">
+          <div className="flex min-h-screen flex-col max-md:hidden">
             <Navbar />
             <div className="flex min-h-0 flex-1 flex-col pt-16">{children}</div>
             <Footer />
