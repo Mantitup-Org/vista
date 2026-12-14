@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 
+const { generateStandaloneOutput } = require('../../dist/build/standalone');
 const { resolveDeployConfig } = require('../../dist/config');
 const { getDeployAdapter } = require('../../dist/deploy/adapters');
 const {
@@ -142,6 +143,68 @@ test('relocated Vercel handler loads a dependency alias after its store was copi
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+for (const target of ['vercel', 'netlify']) {
+  test(`${target} standalone dry-run keeps the handler runnable for an ESM app`, async () => {
+    const cwd = makeTempWorkspace();
+    try {
+      const app = path.join(cwd, 'app');
+      writeMinimalVistaArtifacts(app);
+      const manifest = { name: 'esm-app', type: 'module' };
+      fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify(manifest));
+      fs.writeFileSync(path.join(app, 'page.js'), 'export default "from ESM";');
+
+      generateStandaloneOutput({
+        cwd: app,
+        vistaDir: path.join(app, '.vista'),
+        buildId: 'test',
+        serverManifest: {},
+      });
+      // Use the generated standalone entry with a tiny engine that loads the ESM snapshot.
+      fs.writeFileSync(
+        path.join(app, '.vista/standalone/runtime/vista/server/rsc-engine.js'),
+        `exports.startRSCServer = () => async (req, res) => {
+          const page = await import('../../../project/page.js');
+          res.end(page.default);
+        };`
+      );
+      const result = await runDeploy({
+        cwd: app,
+        target,
+        output: 'standalone',
+        dryRun: true,
+        skipBuild: true,
+        force: true,
+      });
+      assert.equal(result.status, 'emitted');
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')), manifest);
+
+      const bundle = target === 'vercel' ? '.vercel/output/functions/index.func' : 'netlify/functions';
+      const relocated = path.join(cwd, 'relocated');
+      fs.cpSync(path.join(app, bundle), relocated, { recursive: true });
+      fs.rmSync(app, { recursive: true, force: true });
+
+      const invoke = target === 'vercel'
+        ? 'require("./index.js")({}, { end: data => process.stdout.write(data) });'
+        : 'require("./ssr.js").handler({}).then(r => process.stdout.write(Buffer.from(r.body, "base64")));';
+      fs.writeFileSync(path.join(relocated, 'probe.cjs'), invoke);
+      const probe = spawnSync(process.execPath, ['probe.cjs'], {
+        cwd: relocated,
+        env: { ...process.env, VISTA_ENGINE: 'default' },
+        encoding: 'utf8',
+        timeout: 10000,
+      });
+      assert.equal(probe.status, 0, probe.error?.message || probe.stderr);
+      assert.equal(probe.stdout, 'from ESM');
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(relocated, 'package.json'), 'utf8')), {
+        ...manifest,
+        type: 'commonjs',
+      });
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
 
 test('resolveDeployTarget prefers CLI flag over config and env', () => {
   const cwd = makeTempWorkspace();
