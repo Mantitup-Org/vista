@@ -17,6 +17,7 @@ exports.SEGMENT_CONFIG_EXPORTS = [
     'preferredRegion',
     'maxDuration',
     'fetchCache',
+    'staleTime',
 ];
 const VALID_DYNAMIC_VALUES = new Set([
     'auto',
@@ -166,6 +167,15 @@ function parseSegmentConfig(source, filePath) {
             config.fetchCache = fetchCacheValue;
         }
     }
+    const rawStaleTime = extractRawExportValue(source, 'staleTime');
+    if (rawStaleTime !== null) {
+        if (/^\d+$/.test(rawStaleTime)) {
+            config.staleTime = Number.parseInt(rawStaleTime, 10);
+        }
+        else {
+            issues.push(createIssue(filePath, 'staleTime', `Invalid segment config export "staleTime" in ${path_1.default.basename(filePath)}. Expected a non-negative integer (seconds).`, `Use a literal export such as: export const staleTime = 0`));
+        }
+    }
     return { config, issues };
 }
 function mergeSegmentConfigs(components) {
@@ -196,6 +206,9 @@ function mergeSegmentConfigs(components) {
         }
         if (config.fetchCache !== undefined) {
             merged.fetchCache = config.fetchCache;
+        }
+        if (config.staleTime !== undefined) {
+            merged.staleTime = config.staleTime;
         }
     }
     return merged;

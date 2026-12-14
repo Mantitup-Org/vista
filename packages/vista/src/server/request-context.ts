@@ -12,6 +12,8 @@ export interface RequestContext {
   usedTags: Set<string>;
   revalidatedTags: Set<string>;
   revalidatedPaths: Set<string>;
+  /** Set by skipRevalidation(): the browser should not refresh the page after this action. */
+  skipClientRevalidation: boolean;
 }
 
 export interface RequestContextSeed {
@@ -36,6 +38,7 @@ function createRequestContext(seed: RequestContextSeed = {}): RequestContext {
     usedTags: new Set<string>(),
     revalidatedTags: new Set<string>(),
     revalidatedPaths: new Set<string>(),
+    skipClientRevalidation: false,
   };
 }
 
@@ -106,6 +109,23 @@ export function consumeRevalidatedPaths(): string[] {
   const paths = Array.from(context.revalidatedPaths);
   context.revalidatedPaths.clear();
   return paths;
+}
+
+export function markSkipClientRevalidation(): void {
+  const context = getRequestContext();
+  if (context) {
+    context.skipClientRevalidation = true;
+  }
+}
+
+export function consumeSkipClientRevalidation(): boolean {
+  const context = getRequestContext();
+  if (!context) {
+    return false;
+  }
+  const skip = context.skipClientRevalidation;
+  context.skipClientRevalidation = false;
+  return skip;
 }
 
 export function recordRevalidatedTag(tag: string): void {

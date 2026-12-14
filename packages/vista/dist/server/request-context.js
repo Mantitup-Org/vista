@@ -8,6 +8,8 @@ exports.trackCacheTags = trackCacheTags;
 exports.consumeTrackedTags = consumeTrackedTags;
 exports.consumeRevalidatedTags = consumeRevalidatedTags;
 exports.consumeRevalidatedPaths = consumeRevalidatedPaths;
+exports.markSkipClientRevalidation = markSkipClientRevalidation;
+exports.consumeSkipClientRevalidation = consumeSkipClientRevalidation;
 exports.recordRevalidatedTag = recordRevalidatedTag;
 exports.recordRevalidatedPath = recordRevalidatedPath;
 const node_async_hooks_1 = require("node:async_hooks");
@@ -23,6 +25,7 @@ function createRequestContext(seed = {}) {
         usedTags: new Set(),
         revalidatedTags: new Set(),
         revalidatedPaths: new Set(),
+        skipClientRevalidation: false,
     };
 }
 function runWithRequestContext(seed, callback) {
@@ -78,6 +81,21 @@ function consumeRevalidatedPaths() {
     const paths = Array.from(context.revalidatedPaths);
     context.revalidatedPaths.clear();
     return paths;
+}
+function markSkipClientRevalidation() {
+    const context = getRequestContext();
+    if (context) {
+        context.skipClientRevalidation = true;
+    }
+}
+function consumeSkipClientRevalidation() {
+    const context = getRequestContext();
+    if (!context) {
+        return false;
+    }
+    const skip = context.skipClientRevalidation;
+    context.skipClientRevalidation = false;
+    return skip;
 }
 function recordRevalidatedTag(tag) {
     const context = getRequestContext();

@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { invalidateCachedPage, invalidateCachedPagesByTag } from './static-cache';
 import {
   getRequestContext,
+  markSkipClientRevalidation,
   recordRevalidatedPath,
   recordRevalidatedTag,
   trackCacheTags,
@@ -354,4 +355,16 @@ export function revalidatePath(urlPath: string): void {
   invalidateCachedPage(normalized);
   removeStaticArtifacts(getRequestContext()?.vistaDirRoot, normalized);
   recordRevalidatedPath(normalized);
+}
+
+/**
+ * Call inside a Server Action that only reads data (search, suggestions, lookups).
+ *
+ * By default, Vista refreshes the current page in the browser after every Server
+ * Action, so mutations show up without a manual `router.refresh()`. Read-only
+ * actions don't need that refresh; `skipRevalidation()` turns it off for this call.
+ * An explicit `revalidatePath()` / `revalidateTag()` in the same action still wins.
+ */
+export function skipRevalidation(): void {
+  markSkipClientRevalidation();
 }

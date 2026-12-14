@@ -8,3 +8,12 @@ export declare function cacheLife(profile?: number | false | CacheLifeOptions | 
 export declare function wrapModuleUseCacheExport<T>(value: T, filePath: string, exportName: string): T;
 export declare function revalidateTag(tag: string): void;
 export declare function revalidatePath(urlPath: string): void;
+/**
+ * Call inside a Server Action that only reads data (search, suggestions, lookups).
+ *
+ * By default, Vista refreshes the current page in the browser after every Server
+ * Action, so mutations show up without a manual `router.refresh()`. Read-only
+ * actions don't need that refresh; `skipRevalidation()` turns it off for this call.
+ * An explicit `revalidatePath()` / `revalidateTag()` in the same action still wins.
+ */
+export declare function skipRevalidation(): void;

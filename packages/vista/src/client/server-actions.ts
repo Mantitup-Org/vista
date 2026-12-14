@@ -16,6 +16,8 @@
 
 import { createFromFetch, encodeReply } from 'react-server-dom-webpack/client';
 
+import { dispatchServerActionComplete, getActionRevalidation } from './action-revalidation';
+
 /**
  * Called by the Flight client whenever a server reference is invoked
  * from the browser (e.g. a Server Action bound to a <form action>
@@ -37,6 +39,11 @@ export async function callServer(id: string, args: unknown[]): Promise<unknown> 
         ...(typeof body === 'string' ? { 'Content-Type': 'text/plain' } : {}),
       },
       body,
+    }).then((response) => {
+      // The action has finished on the server once headers arrive: let the router
+      // refresh the page (unless the action opted out with skipRevalidation()).
+      dispatchServerActionComplete(getActionRevalidation(response));
+      return response;
     }),
     { callServer }
   );

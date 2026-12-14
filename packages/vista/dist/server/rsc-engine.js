@@ -113,6 +113,13 @@ function removeStaticArtifacts(vistaDirRoot, urlPath) {
         }
     }
 }
+/** Headers the RSC upstream sets for the client router; the proxy passes them through. */
+const FORWARDED_FLIGHT_HEADERS = [
+    'x-vista-stale-time',
+    'x-vista-revalidate',
+    'x-vista-revalidated-paths',
+    'x-vista-revalidated-tags',
+];
 function parseRevalidationHeader(rawValue) {
     if (!rawValue) {
         return [];
@@ -1450,6 +1457,12 @@ function startRSCServer(options = {}) {
             if (contentType)
                 res.setHeader('Content-Type', contentType);
             res.setHeader('Vary', 'Accept');
+            // Client-router hints: freshness of a Flight payload and post-action revalidation.
+            for (const header of FORWARDED_FLIGHT_HEADERS) {
+                const value = upstream.headers.get(header);
+                if (value !== null)
+                    res.setHeader(header, value);
+            }
             if (!upstream.body) {
                 res.end(await upstream.text());
                 return;

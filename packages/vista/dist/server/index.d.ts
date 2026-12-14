@@ -103,7 +103,7 @@ export interface NextRequest extends Request {
     cookies: CookieStore;
     headers: Headers;
 }
-export { cacheLife, cacheTag, revalidatePath, revalidateTag, unstable_cache } from './cache';
+export { cacheLife, cacheTag, revalidatePath, revalidateTag, skipRevalidation, unstable_cache } from './cache';
 export { runMiddleware, applyMiddlewareResult, discoverGlobalMiddleware, discoverRouteMiddlewares, clearMiddlewareCaches, buildNextRequest, patternToRegExp, shouldRunMiddleware, } from './middleware-runner';
 export { chain, cors, rateLimit, securityHeaders, isSafeRedirectLocation, sanitizeRequestHeaderMap, } from './middleware-security';
 export type { MiddlewareResult, VistaMiddlewareRequest, VistaMiddlewareContext, MiddlewareFunction, MiddlewareConfig, MiddlewareMatcher, MiddlewareModule, NextFunction, } from './middleware-runner';

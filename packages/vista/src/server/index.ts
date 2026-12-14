@@ -378,7 +378,7 @@ export interface NextRequest extends Request {
     headers: Headers;
 }
 
-export { cacheLife, cacheTag, revalidatePath, revalidateTag, unstable_cache } from './cache';
+export { cacheLife, cacheTag, revalidatePath, revalidateTag, skipRevalidation, unstable_cache } from './cache';
 
 // ============================================================================
 // Middleware System

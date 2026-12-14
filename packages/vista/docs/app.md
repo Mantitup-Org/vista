@@ -28,3 +28,10 @@ Vista apps are React. Server Components are the default under `app/`. Add `'use 
 - `app/robots.ts`, `app/sitemap.ts`, `app/opengraph-image.tsx`
 - Metadata helpers come from `vista` / `vista/metadata`. OG images use `vista/og`.
 - `vista g seo` adds `app/manifest.ts` when it is missing.
+
+## Navigation and Server Actions
+
+- After every Server Action the browser refreshes the current page and drops its cached pages. Do not add `router.refresh()` after actions.
+- In read-only actions (search, suggestions, lookups) call `skipRevalidation()` from `vista/server` to skip that refresh.
+- `export const staleTime = <seconds>` on a page or layout sets how long the browser reuses it (default 30). `0` means always fetch, never show a cached copy.
+- Visited and prefetched pages older than `staleTime` still open instantly for up to 5 minutes while a fresh copy loads in the background.
