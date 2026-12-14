@@ -523,7 +523,7 @@ async function main() {
       react: '^19.0.0',
       'react-dom': '^19.0.0',
       'react-server-dom-webpack': '^19.0.0',
-      vista: useLocal ? 'file:../packages/vista' : 'npm:@vistagenic/vista@0.3.10',
+      vista: useLocal ? 'file:../packages/vista' : 'npm:@vistagenic/vista@0.3.11',
       // CSS build (needed in production for vista build)
       postcss: '^8.0.0',
       tailwindcss: '^4.0.0',
@@ -535,7 +535,7 @@ async function main() {
       typescript: '^5.0.0',
       '@types/react': '^19.0.0',
       '@types/react-dom': '^19.0.0',
-      webpack: '^5.90.0',
+      webpack: '>=5.90.0 <5.112.0',
       'postcss-cli': '^11.0.0',
       tsx: '^4.7.0',
     },

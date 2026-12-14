@@ -3,7 +3,7 @@ category: "introduction"
 slug: "architecture-of-simplicity"
 title: "The Architecture of Simplicity"
 summary: "Under the hood Vista is optimized for fast iteration, server rendering, and predictable routing behavior."
-order: 2
+order: 3
 updatedAt: "2026-09-18"
 ---
 

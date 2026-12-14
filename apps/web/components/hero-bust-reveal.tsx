@@ -2,6 +2,18 @@
 
 import { Revealed } from 'revealed/react';
 
+const BUST_FRONT = {
+  src: '/greek-bust.webp?v=8',
+  small: '/greek-bust-sm.webp?v=8',
+  smallMaxWidth: 640,
+} as const;
+
+const BUST_BACK = {
+  src: '/greek-bust-skeleton.webp?v=8',
+  small: '/greek-bust-skeleton-sm.webp?v=8',
+  smallMaxWidth: 640,
+} as const;
+
 /** Soft dissolve so the broken base mixes into the hero bg */
 const BASE_FADE =
   'linear-gradient(to bottom, #000 0%, #000 78%, rgba(0,0,0,0.7) 90%, rgba(0,0,0,0.2) 96%, transparent 100%)';
@@ -28,10 +40,12 @@ export function HeroBustReveal() {
       aria-hidden="true"
     >
       <Revealed
-        front="/greek-bust.png?v=7"
-        back="/greek-bust-skeleton.png?v=7"
+        front={BUST_FRONT}
+        back={BUST_BACK}
         aspect={3 / 4}
         edge="liquid"
+        maxDpr={1.25}
+        deferInit
         brush={{
           radius: 0.2,
           trail: 2.8,
@@ -45,6 +59,16 @@ export function HeroBustReveal() {
         }}
         className="h-full w-full"
         style={{ width: '100%', height: '100%' }}
+        fallback={
+          <img
+            src={BUST_FRONT.small}
+            alt=""
+            decoding="async"
+            fetchPriority="high"
+            className="h-full w-full object-fill"
+            draggable={false}
+          />
+        }
       />
     </div>
   );

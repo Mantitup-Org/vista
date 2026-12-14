@@ -14,7 +14,7 @@ Guidance for coding agents working in this Vista repository. Runtime AI agents t
 
 - `packages/vista` — framework, CLI (`vista`), RSC/SSR runtime, `vista/auth`, `vista/ai`, `vista/stack`
 - `packages/create-vista-app` — app scaffold
-- `apps/web` — docs site at vista.xyz
+- `apps/web` — docs site at vistajs.pages.dev
 - `apps/vista-rag-demo` — runnable RAG chat demo
 - `crates/` and `flashpack/` — Rust engines
 - Build output is `.vista/` (Next's `.next` equivalent). Do not commit app `.vista/` folders.

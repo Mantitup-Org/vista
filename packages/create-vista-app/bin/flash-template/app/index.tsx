@@ -33,7 +33,7 @@ export default function Index() {
                 Traceable output in <code>.flash/</code>
               </span>
               <a
-                href="https://vista.xyz/docs/env"
+                href="https://vistajs.pages.dev/docs/reference/env"
                 className="rounded-full border border-border bg-panel px-4 py-2 text-foreground transition-colors hover:border-primary/50 hover:text-primary"
               >
                 Read the env guide

@@ -35,6 +35,7 @@ function extractHeadings(sections: DocsDocSource['sections']): CollectedHeading[
 }
 
 const docsSource: DocsDocSource[] = [
+  loadMarkdownDoc('./introduction/why-vista.md'),
   loadMarkdownDoc('./introduction/the-beginning-of-vista.md'),
   loadMarkdownDoc('./introduction/architecture-of-simplicity.md'),
   loadMarkdownDoc('./getting-started/first-steps.md'),
@@ -48,6 +49,7 @@ const docsSource: DocsDocSource[] = [
   loadMarkdownDoc('./core-concepts/typed-api-runtime-flow.md'),
   loadMarkdownDoc('./cli-workflow/create-and-generate.md'),
   loadMarkdownDoc('./reference/vista-config-reference.md'),
+  loadMarkdownDoc('./reference/env.md'),
   loadMarkdownDoc('./reference/project-file-structure.md'),
   loadMarkdownDoc('./reference/typed-client-reference.md'),
   loadMarkdownDoc('./reference/bench-architecture.md'),

@@ -25,10 +25,10 @@ function vistaVersion() {
     try {
         const require = (0, module_1.createRequire)(__filename);
         const pkg = require('../../package.json');
-        return pkg.version || '0.3.10';
+        return pkg.version || '0.3.11';
     }
     catch {
-        return '0.3.10';
+        return '0.3.11';
     }
 }
 function installDevClient(cwd) {

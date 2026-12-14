@@ -3,7 +3,7 @@
 Version: 0.2.16
 Last updated: 2026-03-29
 Repository: https://github.com/Mantitup-Org/vista.git
-Primary site: https://vista.xyz/
+Primary site: https://vistajs.pages.dev/
 Main package: `@vistagenic/vista`
 
 This guide is the working map for contributors who need to understand how the repo fits together today. It is intentionally practical: what exists, where it lives, what must stay in sync, and which commands matter before you ship a change.
@@ -247,7 +247,7 @@ pnpm test:create-vista-app
 
 Path: `apps/web`
 
-This is the official site and docs app for `https://vista.xyz/`.
+This is the official site and docs app for `https://vistajs.pages.dev/`.
 
 It is also a valuable framework integration test because it uses:
 
