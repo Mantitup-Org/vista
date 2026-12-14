@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { spawnWithFallback } = require('./fixtures/spawn-utils.cjs');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -210,6 +210,26 @@ async function stopServer(child) {
   });
 }
 
+// The dev server runs `cargo run -p flashpack-cli` (VISTA_FLASHPACK_FROM_SOURCE=1).
+// Compile it up front so a cold Rust build is not counted against the
+// server's startup timeout (cold Windows runners take well over 60s).
+function prebuildFlashpackCli() {
+  const cargo = process.env.CARGO && process.env.CARGO.trim() ? process.env.CARGO.trim() : 'cargo';
+  const startedAt = Date.now();
+  const result = spawnSync(cargo, ['build', '-q', '-p', 'flashpack-cli'], {
+    cwd: repoRoot,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    windowsHide: true,
+  });
+  if (result.error) {
+    throw new Error(`Failed to run ${cargo} build -p flashpack-cli: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`${cargo} build -p flashpack-cli exited with code ${result.status}`);
+  }
+  console.log(`[test:flashpack-dev] flashpack-cli built in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
+}
+
 async function startDevServer(port) {
   const child = await spawnWithFallback(process.execPath, [vistaBin, 'dev', '--engine', 'flashpack'], {
     cwd: appDir,
@@ -284,6 +304,7 @@ async function main() {
   fs.mkdirSync(tempRoot, { recursive: true });
   copyFixture(fixtureRoot, appDir);
   ensureFixtureDeps(appDir);
+  prebuildFlashpackCli();
 
   let firstRun = null;
   let secondRun = null;
