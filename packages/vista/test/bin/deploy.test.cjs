@@ -365,7 +365,7 @@ test('cloudflare static emit orders RSC rewrites ahead of user _redirects and me
     );
     fs.writeFileSync(
       path.join(cwd, 'public', '_headers'),
-      '/*\n  X-Frame-Options: DENY\n',
+      '/*\n  X-Frame-Options: DENY\n\n/rsc/*\n  Cache-Control: no-store\n',
       'utf8'
     );
     fs.writeFileSync(path.join(cwd, '.vista', 'static', 'pages', 'index.rsc'), 'flight-index', 'utf8');
@@ -397,7 +397,13 @@ test('cloudflare static emit orders RSC rewrites ahead of user _redirects and me
 
     const headers = fs.readFileSync(path.join(outputDir, '_headers'), 'utf8');
     assert.match(headers, /X-Frame-Options: DENY/);
-    assert.match(headers, /Content-Type: text\/x-component; charset=utf-8/);
+    assert.match(
+      headers,
+      /^\/rsc\/\*\n  Content-Type: text\/x-component; charset=utf-8\n  Cache-Control: no-store$/m,
+      'existing /rsc/* block without Content-Type should gain the Flight MIME type'
+    );
+    assert.match(headers, /^\/_rsc\/\*\n  Content-Type: text\/x-component; charset=utf-8$/m);
+    assert.equal((headers.match(/^\/rsc\/\*$/gm) || []).length, 1);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }

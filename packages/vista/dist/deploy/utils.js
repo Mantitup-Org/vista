@@ -191,20 +191,33 @@ function writeStaticRscRedirects(pagesDir, targetDir) {
     }
     fs_1.default.writeFileSync(redirectsPath, `${lines.join('\n')}\n`, 'utf8');
 }
+const FLIGHT_CONTENT_TYPE_HEADER = '  Content-Type: text/x-component; charset=utf-8';
 function writeStaticRscHeaders(targetDir) {
     const headersPath = path_1.default.join(targetDir, '_headers');
     const existing = fs_1.default.existsSync(headersPath) ? fs_1.default.readFileSync(headersPath, 'utf8').trimEnd() : '';
-    const blocks = [];
-    if (!/^\/rsc\/\*\s*$/m.test(existing)) {
-        blocks.push('/rsc/*\n  Content-Type: text/x-component; charset=utf-8');
+    const lines = existing ? existing.split(/\r?\n/) : [];
+    let changed = false;
+    for (const route of ['/rsc/*', '/_rsc/*']) {
+        const start = lines.findIndex((line) => line.trim() === route && !/^\s/.test(line));
+        if (start === -1) {
+            if (lines.length > 0)
+                lines.push('');
+            lines.push(route, FLIGHT_CONTENT_TYPE_HEADER);
+            changed = true;
+            continue;
+        }
+        let end = start + 1;
+        while (end < lines.length && /^\s+\S/.test(lines[end]))
+            end++;
+        const hasContentType = lines.slice(start + 1, end).some((line) => /^\s*content-type\s*:/i.test(line));
+        if (!hasContentType) {
+            lines.splice(start + 1, 0, FLIGHT_CONTENT_TYPE_HEADER);
+            changed = true;
+        }
     }
-    if (!/^\/_rsc\/\*\s*$/m.test(existing)) {
-        blocks.push('/_rsc/*\n  Content-Type: text/x-component; charset=utf-8');
-    }
-    if (blocks.length === 0)
+    if (!changed)
         return;
-    const next = existing ? `${existing}\n\n${blocks.join('\n\n')}\n` : `${blocks.join('\n\n')}\n`;
-    fs_1.default.writeFileSync(headersPath, next, 'utf8');
+    fs_1.default.writeFileSync(headersPath, `${lines.join('\n')}\n`, 'utf8');
 }
 /** Copy webpack assets to `/_vista/static` and flatten HTML + Flight for file-based CDNs. */
 function prepareStaticCdnOutput(targetDir) {

@@ -199,21 +199,33 @@ function writeStaticRscRedirects(pagesDir: string, targetDir: string): void {
   fs.writeFileSync(redirectsPath, `${lines.join('\n')}\n`, 'utf8');
 }
 
+const FLIGHT_CONTENT_TYPE_HEADER = '  Content-Type: text/x-component; charset=utf-8';
+
 function writeStaticRscHeaders(targetDir: string): void {
   const headersPath = path.join(targetDir, '_headers');
   const existing = fs.existsSync(headersPath) ? fs.readFileSync(headersPath, 'utf8').trimEnd() : '';
-  const blocks: string[] = [];
+  const lines = existing ? existing.split(/\r?\n/) : [];
+  let changed = false;
 
-  if (!/^\/rsc\/\*\s*$/m.test(existing)) {
-    blocks.push('/rsc/*\n  Content-Type: text/x-component; charset=utf-8');
-  }
-  if (!/^\/_rsc\/\*\s*$/m.test(existing)) {
-    blocks.push('/_rsc/*\n  Content-Type: text/x-component; charset=utf-8');
+  for (const route of ['/rsc/*', '/_rsc/*']) {
+    const start = lines.findIndex((line) => line.trim() === route && !/^\s/.test(line));
+    if (start === -1) {
+      if (lines.length > 0) lines.push('');
+      lines.push(route, FLIGHT_CONTENT_TYPE_HEADER);
+      changed = true;
+      continue;
+    }
+    let end = start + 1;
+    while (end < lines.length && /^\s+\S/.test(lines[end])) end++;
+    const hasContentType = lines.slice(start + 1, end).some((line) => /^\s*content-type\s*:/i.test(line));
+    if (!hasContentType) {
+      lines.splice(start + 1, 0, FLIGHT_CONTENT_TYPE_HEADER);
+      changed = true;
+    }
   }
 
-  if (blocks.length === 0) return;
-  const next = existing ? `${existing}\n\n${blocks.join('\n\n')}\n` : `${blocks.join('\n\n')}\n`;
-  fs.writeFileSync(headersPath, next, 'utf8');
+  if (!changed) return;
+  fs.writeFileSync(headersPath, `${lines.join('\n')}\n`, 'utf8');
 }
 
 /** Copy webpack assets to `/_vista/static` and flatten HTML + Flight for file-based CDNs. */
