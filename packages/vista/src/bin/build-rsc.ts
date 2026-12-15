@@ -264,14 +264,6 @@ waitForInlineFlightPayload(4000).then(function (inlineFlight) {
     return;
   }
 
-  if (/(?:^|\\n)\\d+:E\\{/.test(inlineFlight)) {
-    reportDevRuntimeError(
-      'Hydration Error',
-      new Error('Inline Flight payload contains error rows. Keeping server HTML instead of hydrating the document.')
-    );
-    return;
-  }
-
   const initialResponse = createFromReadableStream(flightTextToReadableStream(inlineFlight), {
     callServer,
   }) as Promise<React.ReactNode>;
@@ -293,7 +285,16 @@ waitForInlineFlightPayload(4000).then(function (inlineFlight) {
             return;
           }
           reportDevRuntimeError('Recoverable Error', error);
-        },
+        },${
+          isDev
+            ? `
+        // error.tsx hides the failure from window.onerror, so tell the dev overlay about it.
+        onCaughtError(error) {
+          console.error(error);
+          reportDevRuntimeError('Runtime Error', error);
+        },`
+            : ''
+        }
       }
     );
   } catch (error) {

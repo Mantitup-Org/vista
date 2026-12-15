@@ -46,6 +46,7 @@ import {
   IMAGE_ENDPOINT,
   HYDRATE_DOCUMENT_FLAG,
   RSC_DATA_FLAG,
+  SSR_ERROR_FLAG,
 } from '../constants';
 
 const CjsModule = require('module');
@@ -96,6 +97,7 @@ import {
   formatIssuesForOverlay,
 } from './structure-log';
 import { RouteErrorBoundary } from '../components/error-boundary';
+import { ShellErrorContext, type ShellError } from '../components/ssr-error-context';
 import { RouteSuspense } from '../components/route-suspense';
 import {
   resolveRouteHandlerMatch,
@@ -528,6 +530,27 @@ function teeFlightReadable(source: Readable): {
 
 function buildInlineFlightBootstrapScript(flightText: string): string {
   return `<script>window.${RSC_DATA_FLAG}=${JSON.stringify(flightText)};</script>`;
+}
+
+/**
+ * What the browser may be told about a failed render. Flight has already replaced the message
+ * of a Server Component error in production. A Client Component that failed on the server has
+ * no digest and still carries its original message, so that one is replaced here.
+ */
+function toShellError(error: unknown, isDev: boolean): ShellError {
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  return {
+    message:
+      isDev || digest !== undefined
+        ? getErrorMessage(error)
+        : 'An error occurred while rendering this page on the server.',
+    ...(typeof digest === 'string' ? { digest } : {}),
+  };
+}
+
+function buildShellErrorScript(shellError: ShellError): string {
+  const json = JSON.stringify(shellError).replace(/</g, '\\u003c');
+  return `<script>window.${SSR_ERROR_FLAG}=${json};</script>`;
 }
 
 function matchPattern(pathname: string, pattern: string): boolean {
@@ -1023,81 +1046,105 @@ async function renderFlightToHTMLStream(
     .map((chunk) => `<script defer src="${STATIC_CHUNKS_PATH}${chunk}"></script>`)
     .join('\n  ');
 
-  // 5. Render to a pipeable HTML stream; inject inline Flight before client scripts
-  return new Promise<void>((resolve, reject) => {
-    let shellSent = false;
+  // 5. Render to a pipeable HTML stream; inject inline Flight before client scripts.
+  //    If the shell fails, nothing has been sent yet: render once more with the error in
+  //    context, so the nearest error.tsx ends up in the HTML, inside its layouts.
+  const renderShell = (shellError: ShellError | null): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      let shellSent = false;
+      const root = shellError
+        ? React.createElement(ShellErrorContext.Provider, { value: shellError }, element)
+        : element;
 
-    const { pipe } = renderToPipeableStream(element, {
-      onShellReady() {
-        shellSent = true;
-        res.status(upstream.status === 404 ? 404 : 200);
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Transfer-Encoding', 'chunked');
+      const { pipe } = renderToPipeableStream(root, {
+        onShellReady() {
+          shellSent = true;
+          res.status(shellError ? 500 : upstream.status === 404 ? 404 : 200);
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Transfer-Encoding', 'chunked');
 
-        let heldTail = '';
+          let heldTail = '';
 
-        const transform = new Transform({
-          transform(chunk, _encoding, callback) {
-            let html = chunk.toString();
+          const transform = new Transform({
+            transform(chunk, _encoding, callback) {
+              let html = chunk.toString();
 
-            if (html.includes('</head>')) {
-              const fontHtml = getFontHeadHTML();
-              const headInjection = `
+              if (html.includes('</head>')) {
+                const fontHtml = getFontHeadHTML();
+                const headInjection = `
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   ${metadataHtml}
   ${fontHtml}
   ${getCSSLinks()}`;
-              html = html.replace('</head>', `${headInjection}\n</head>`);
-            }
+                html = html.replace('</head>', `${headInjection}\n</head>`);
+              }
 
-            // Hold </body>… so flush can inject Flight + scripts before it.
-            const bodyCloseIdx = html.indexOf('</body>');
-            if (bodyCloseIdx !== -1) {
-              const beforeBodyClose = html.slice(0, bodyCloseIdx);
-              heldTail = html.slice(bodyCloseIdx);
-              const hydrateFlag = `<script>window.${HYDRATE_DOCUMENT_FLAG} = ${rootMode === 'document'};</script>`;
-              callback(null, `${beforeBodyClose}\n  ${hydrateFlag}\n`);
-              return;
-            }
+              // Hold </body>… so flush can inject Flight + scripts before it.
+              const bodyCloseIdx = html.indexOf('</body>');
+              if (bodyCloseIdx !== -1) {
+                const beforeBodyClose = html.slice(0, bodyCloseIdx);
+                heldTail = html.slice(bodyCloseIdx);
+                const hydrateFlag = `<script>window.${HYDRATE_DOCUMENT_FLAG} = ${rootMode === 'document'};</script>`;
+                callback(null, `${beforeBodyClose}\n  ${hydrateFlag}\n`);
+                return;
+              }
 
-            callback(null, html);
-          },
-          flush(callback) {
-            bufferPromise
-              .then((buf) => {
-                const flightScript = buildInlineFlightBootstrapScript(buf.toString('utf8'));
-                // Flight first, then deferred client chunks, then </body></html>
-                this.push(`${flightScript}\n  ${scripts}\n${heldTail || '</body></html>'}`);
-                callback();
-              })
-              .catch((error) => {
-                callback(error instanceof Error ? error : new Error(String(error)));
-              });
-          },
-        });
+              callback(null, html);
+            },
+            flush(callback) {
+              bufferPromise
+                .then((buf) => {
+                  const flightScript = buildInlineFlightBootstrapScript(buf.toString('utf8'));
+                  // Flight first, then deferred client chunks, then </body></html>
+                  const errorScript = shellError ? buildShellErrorScript(shellError) : '';
+                  this.push(
+                    `${errorScript}${flightScript}\n  ${scripts}\n${heldTail || '</body></html>'}`
+                  );
+                  callback();
+                })
+                .catch((error) => {
+                  callback(error instanceof Error ? error : new Error(String(error)));
+                });
+            },
+          });
 
-        pipe(transform);
-        transform.pipe(res);
-      },
+          pipe(transform);
+          transform.pipe(res);
+        },
 
-      onShellError(error) {
-        if (!shellSent) {
-          reject(error);
-        }
-      },
+        onShellError(error) {
+          if (shellSent) {
+            return;
+          }
+          if (shellError) {
+            // No error boundary covers the failure, for example when a layout throws.
+            reject(error);
+            return;
+          }
+          renderShell(toShellError(error, isDev)).then(resolve, reject);
+        },
 
-      onError(error) {
-        if (isDev) {
-          console.error('[vista:rsc] Flight SSR stream error:', error);
-        }
-      },
+        onError(error) {
+          const digest = (error as { digest?: unknown } | null)?.digest;
+          // A digest means the upstream renderer has already logged this error, with its real
+          // message. The second attempt fails the same way as the first, so log it once.
+          if (digest === undefined && !shellError) {
+            console.error(`[vista:rsc] Error rendering ${pathname} to HTML:`, error);
+          }
+          return typeof digest === 'string' ? digest : undefined;
+        },
 
-      onAllReady() {
-        resolve();
-      },
+        onAllReady() {
+          // React calls this after a failed shell too; onShellError settles that case.
+          if (shellSent) {
+            resolve();
+          }
+        },
+      });
     });
-  });
+
+  return renderShell(null);
 }
 
 /**
@@ -1369,7 +1416,6 @@ export function startRSCServer(options: RSCEngineOptions = {}): express.Express 
     }
   }
 
-  let upstreamStderr = '';
   const upstreamLaunch = spawnUpstream(cwd, runtimeRoot, upstreamPort);
   const upstreamChild = upstreamLaunch.child as ChildProcessWithoutNullStreams | null;
   let upstreamUnavailableReason = upstreamLaunch.unavailableReason;
@@ -1377,26 +1423,17 @@ export function startRSCServer(options: RSCEngineOptions = {}): express.Express 
   if (upstreamChild) {
     upstreamChild.stdout.setEncoding('utf8');
     upstreamChild.stderr.setEncoding('utf8');
-    // Always capture stderr so we can log crash reasons
+    // Server Components run in this child, so its stderr is where their errors are logged.
+    upstreamChild.stderr.on('data', (chunk: string) => process.stderr.write(chunk));
     if (process.env.VISTA_DEBUG) {
       upstreamChild.stdout.on('data', (chunk: string) => process.stdout.write(chunk));
-      upstreamChild.stderr.on('data', (chunk: string) => {
-        upstreamStderr += chunk;
-        process.stderr.write(chunk);
-      });
     } else {
       upstreamChild.stdout.on('data', () => {}); // drain
-      upstreamChild.stderr.on('data', (chunk: string) => {
-        upstreamStderr += chunk;
-      });
     }
     upstreamChild.on('exit', (code, signal) => {
       if (code !== 0 || (code === null && !shutdownCalled)) {
         upstreamUnavailableReason = `process exited unexpectedly (code=${code ?? 'unknown'}, signal=${signal ?? 'null'})`;
         logError(`Upstream exited unexpectedly (code=${code}, signal=${signal ?? 'null'})`);
-        if (upstreamStderr.trim()) {
-          logError(`Upstream stderr:\n${upstreamStderr.trim()}`);
-        }
       }
     });
   } else if (upstreamUnavailableReason) {

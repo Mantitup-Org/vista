@@ -6,7 +6,7 @@
  * only this file (and the Rust equivalent naming.rs) needs to change.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LOG_IGNORE_PREFIXES = exports.LOCAL_FONT_PREFIX = exports.MOUNT_ID_PREFIX = exports.THEME_SETTER = exports.WRAPPED_MARKER = exports.CLIENT_COMPONENTS_FLAG = exports.CLIENT_MANIFEST_FLAG = exports.SERVER_DEFINE = exports.BUILD_ID_DEFINE = exports.RSC_DATA_FLAG = exports.CLIENT_REFS_FLAG = exports.CONFIG_FLAG = exports.HYDRATE_DOCUMENT_FLAG = exports.STRUCTURE_ENDPOINT = exports.SSE_ENDPOINT = exports.IMAGE_ENDPOINT = exports.STATIC_CHUNKS_PATH = exports.URL_PREFIX = exports.FLASH_DIR = exports.BUILD_DIR = exports.FRAMEWORK_NAME = void 0;
+exports.LOG_IGNORE_PREFIXES = exports.LOCAL_FONT_PREFIX = exports.MOUNT_ID_PREFIX = exports.THEME_SETTER = exports.WRAPPED_MARKER = exports.CLIENT_COMPONENTS_FLAG = exports.CLIENT_MANIFEST_FLAG = exports.SERVER_DEFINE = exports.BUILD_ID_DEFINE = exports.SSR_ERROR_FLAG = exports.RSC_DATA_FLAG = exports.CLIENT_REFS_FLAG = exports.CONFIG_FLAG = exports.HYDRATE_DOCUMENT_FLAG = exports.STRUCTURE_ENDPOINT = exports.SSE_ENDPOINT = exports.IMAGE_ENDPOINT = exports.STATIC_CHUNKS_PATH = exports.URL_PREFIX = exports.FLASH_DIR = exports.BUILD_DIR = exports.FRAMEWORK_NAME = void 0;
 // ============================================================================
 // Framework Identity
 // ============================================================================
@@ -43,6 +43,8 @@ exports.CONFIG_FLAG = '__VISTA_CONFIG__';
 exports.CLIENT_REFS_FLAG = '__VISTA_CLIENT_REFERENCES__';
 /** RSC payload data */
 exports.RSC_DATA_FLAG = '__VISTA_RSC_DATA__';
+/** Set when the HTML was rendered from an error fallback. Holds `{ message, digest }`. */
+exports.SSR_ERROR_FLAG = '__VISTA_SSR_ERROR__';
 /** Build ID injection (webpack DefinePlugin) */
 exports.BUILD_ID_DEFINE = '__VISTA_BUILD_ID__';
 /** Server-side flag (webpack DefinePlugin) */

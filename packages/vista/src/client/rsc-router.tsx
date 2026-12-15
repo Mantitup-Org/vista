@@ -13,6 +13,8 @@
 
 import * as React from 'react';
 
+import { DefaultErrorFallback, isServerRenderError } from '../components/error-boundary';
+import { HYDRATE_DOCUMENT_FLAG, SSR_ERROR_FLAG } from '../constants';
 import { SERVER_ACTION_COMPLETE_EVENT, type ServerActionRevalidation } from './action-revalidation';
 
 /**
@@ -296,28 +298,32 @@ function markNavigation(pathname: string, search: string): void {
 }
 
 const RELOAD_GUARD_PREFIX = 'vista:flight-reload:';
+const RELOAD_GUARD_STABLE_MS = 10_000;
 
 /**
  * Fall back to a full document load after a Flight failure. During the initial render
  * (no client navigation yet) reload at most once per URL, so a page that always fails
  * on the client cannot trap the browser in a reload loop.
+ *
+ * Returns whether the browser is leaving the page.
  */
-function recoverWithDocumentLoad(url: string): void {
-  if (typeof window === 'undefined') return;
+function recoverWithDocumentLoad(url: string): boolean {
+  if (typeof window === 'undefined') return false;
   if (!hasClientNavigated) {
     try {
       const key = RELOAD_GUARD_PREFIX + url;
       if (window.sessionStorage.getItem(key)) {
         console.error('[vista] Flight render failed again after reload; not reloading:', url);
-        return;
+        return false;
       }
       window.sessionStorage.setItem(key, '1');
     } catch {
       // sessionStorage unavailable (privacy mode): never auto-reload on initial render.
-      return;
+      return false;
     }
   }
   hardNavigate(url);
+  return true;
 }
 
 /**
@@ -489,40 +495,68 @@ function RSCRoot({ response }: { response: Thenable<React.ReactNode> }) {
   return React.use(response as Promise<React.ReactNode>) as React.ReactElement;
 }
 
+/** Last resort, for an error no route boundary handled: it replaces the layouts as well. */
+function DocumentErrorFallback({ error }: { error: Error }) {
+  const content = <DefaultErrorFallback error={error} reset={() => window.location.reload()} />;
+  const ownsDocument =
+    (window as unknown as Record<string, unknown>)[HYDRATE_DOCUMENT_FLAG] === true;
+  return ownsDocument ? (
+    <html>
+      <body>{content}</body>
+    </html>
+  ) : (
+    content
+  );
+}
+
 class FlightNavigationErrorBoundary extends React.Component<
   { href: string; children: React.ReactNode },
-  { failed: boolean }
+  { failed: boolean; error: Error | null }
 > {
-  state = { failed: false };
+  state: { failed: boolean; error: Error | null } = { failed: false, error: null };
+  private stableTimer: ReturnType<typeof setTimeout> | undefined;
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
 
   componentDidMount(): void {
-    // A clean first render: allow one recovery reload again for this URL in future.
-    if (!this.state.failed && typeof window !== 'undefined') {
+    // Once the page has stayed up for a while, allow one recovery reload again for this URL.
+    // Mounting alone proves nothing: an effect or a streamed part can still fail right after.
+    const guardKey = RELOAD_GUARD_PREFIX + this.props.href;
+    this.stableTimer = setTimeout(() => {
       try {
-        window.sessionStorage.removeItem(RELOAD_GUARD_PREFIX + this.props.href);
+        window.sessionStorage.removeItem(guardKey);
       } catch {
         // sessionStorage unavailable
       }
-    }
+    }, RELOAD_GUARD_STABLE_MS);
   }
 
-  componentDidCatch(): void {
-    recoverWithDocumentLoad(this.props.href);
+  componentWillUnmount(): void {
+    clearTimeout(this.stableTimer);
+  }
+
+  componentDidCatch(error: Error): void {
+    clearTimeout(this.stableTimer);
+    // The document that just loaded already contains this server error: loading it again
+    // would show the same thing. Any other failure may be gone after a reload.
+    const reloadIsPointless = !hasClientNavigated && isServerRenderError(error);
+    if (reloadIsPointless || !recoverWithDocumentLoad(this.props.href)) {
+      this.setState({ error });
+    }
   }
 
   componentDidUpdate(prevProps: { href: string }): void {
     if (prevProps.href !== this.props.href && this.state.failed) {
-      this.setState({ failed: false });
+      this.setState({ failed: false, error: null });
     }
   }
 
   render(): React.ReactNode {
     if (this.state.failed) {
-      return null;
+      // Without an error we are between the failure and the document load that follows it.
+      return this.state.error ? <DocumentErrorFallback error={this.state.error} /> : null;
     }
     return this.props.children;
   }
@@ -779,6 +813,8 @@ export function RSCRouter({ initialResponse, initialPathname }: RSCRouterProps) 
       search: searchParams.toString() ? `?${searchParams.toString()}` : '',
     });
     document.dispatchEvent(new CustomEvent('vista:rsc-router-ready'));
+    // It describes the HTML that was just hydrated, not the pages rendered from now on.
+    delete (window as unknown as Record<string, unknown>)[SSR_ERROR_FLAG];
 
     return () => {
       delete window.__VISTA_RSC_ROUTER__;

@@ -39,6 +39,12 @@ export function resolveRuntimeProjectRoot(
     return path.resolve(envRuntimeRoot);
   }
 
+  // The artifacts are a copy of the app made by the last `vista build`. Development runs from
+  // the source files, so a copy left over from an earlier build must not be picked up.
+  if (process.env.NODE_ENV === 'development') {
+    return projectRoot;
+  }
+
   const manifest = readRuntimeArtifactsManifest(projectRoot);
   if (manifest?.runtimeRootRelative) {
     return path.resolve(projectRoot, manifest.runtimeRootRelative);

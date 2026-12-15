@@ -154,7 +154,8 @@ async function startServer(engineVariant, port) {
       PORT: String(port),
       RSC_UPSTREAM_PORT: String(upstreamPort),
       NODE_ENV: 'production',
-      VISTA_DEBUG: '1',
+      // Render errors have to be logged without it.
+      VISTA_DEBUG: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -163,8 +164,6 @@ async function startServer(engineVariant, port) {
 
   let output = '';
   let localUrl = `http://localhost:${port}`;
-  let serverReady = false;
-  let upstreamReady = false;
 
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -178,12 +177,6 @@ async function startServer(engineVariant, port) {
         localUrl = match.groups.url.trim();
       }
       if (READY_REGEX.test(output)) {
-        serverReady = true;
-      }
-      if (output.includes('[vista:rsc:upstream] Listening on')) {
-        upstreamReady = true;
-      }
-      if (serverReady && upstreamReady) {
         clearTimeout(timeout);
         resolve();
       }
@@ -205,7 +198,20 @@ async function startServer(engineVariant, port) {
     });
   });
 
-  return { child, baseUrl: localUrl };
+  // The Flight renderer starts in its own process and can be ready a little later.
+  const deadline = Date.now() + 60000;
+  for (;;) {
+    const response = await fetch(`${localUrl}/rsc/render-errors/ok`).catch(() => null);
+    await response?.text();
+    if (response?.ok) break;
+    if (Date.now() > deadline) {
+      await stopServer(child);
+      throw new Error(`Timed out waiting for the ${engineVariant} Flight renderer\n${output}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  return { child, baseUrl: localUrl, getOutput: () => output };
 }
 
 async function fetchText(url) {
@@ -393,6 +399,62 @@ async function assertPageTitle(baseUrl, routePath, expectedTitle) {
     html.includes(`<title>${expectedTitle}</title>`),
     `Expected ${routePath} to include title "${expectedTitle}" but received:\n${html}`
   );
+}
+
+/**
+ * A render error must reach the nearest error UI, be logged by `vista start`, and never send
+ * its message to the browser.
+ */
+async function assertRenderErrors(server) {
+  const secret = 'render-errors-secret';
+  const errorFlag = 'window.__VISTA_SSR_ERROR__=';
+  const load = async (route) => {
+    const response = await fetch(`${server.baseUrl}/render-errors/${route}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+    });
+    const html = (await response.text()).replace(/<!-- -->/g, '');
+    assert(!html.includes(secret), `${route} sent the error message to the browser:\n${html}`);
+    return { status: response.status, html };
+  };
+
+  // Inside Suspense: the rest of the page is already on its way, so the status stays 200.
+  for (const group of ['with-error', 'no-error']) {
+    const { status, html } = await load(`${group}/in-suspense`);
+    assert.equal(status, 200);
+    assert(html.includes('page-shell') && html.includes('sibling-ready'), html);
+    assert(!html.includes(errorFlag), 'A streamed error must not mark the whole page as failed');
+    // The browser needs the failure, with its digest, to swap loading.tsx for error.tsx.
+    const digest = /E\{\\"digest\\":\\"([0-9a-f]+)\\"/.exec(html)?.[1];
+    assert(digest, `Expected ${group}/in-suspense to carry an error digest but received:\n${html}`);
+    assert(
+      server.getOutput().includes(`/render-errors/${group}/in-suspense (digest: ${digest})`),
+      `Expected digest ${digest} in the server log:\n${server.getOutput()}`
+    );
+  }
+
+  // Outside Suspense: a 500 whose HTML is the error UI inside its layout.
+  for (const [route, expected] of [
+    ['with-error/in-shell', 'render-errors-fallback'],
+    ['with-error/immediate', 'render-errors-fallback'],
+    ['with-error/client-ssr-only', 'render-errors-fallback'],
+    ['no-error/in-shell', 'Something went wrong'],
+  ]) {
+    const { status, html } = await load(route);
+    assert.equal(status, 500, `Expected ${route} to return 500`);
+    assert(html.includes(expected), `Expected ${route} to render "${expected}":\n${html}`);
+    assert(html.includes('render-errors-layout'), `Expected ${route} to keep its layout:\n${html}`);
+    assert(html.includes(errorFlag), `Expected ${route} to tell the browser about the error`);
+  }
+
+  // No boundary covers a layout. This has to answer with a 500, not hang.
+  assert.equal((await load('failing-layout')).status, 500);
+
+  assert(server.getOutput().includes(secret), 'Expected the real error message in the server log');
+
+  // The client entry used to skip hydration when the payload had an error in it.
+  const guard = readClientAssetSources().filter((asset) => asset.content.includes('error rows'));
+  assert.deepEqual(guard.map((asset) => path.relative(fixtureDir, asset.file)), []);
 }
 
 async function runEngineConformance(engineVariant, port) {
@@ -937,6 +999,8 @@ async function runEngineConformance(engineVariant, port) {
       'Dynamic slug: example-slug'
     );
     await assertPageTitle(server.baseUrl, '/conformance/example-slug', 'Conformance example-slug');
+
+    await assertRenderErrors(server);
   } finally {
     await stopServer(server.child);
   }
