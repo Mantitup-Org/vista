@@ -45,6 +45,7 @@ const docsSource: DocsDocSource[] = [
   loadMarkdownDoc('./getting-started/fullstack-app.md'),
   loadMarkdownDoc('./core-concepts/routing-overview.md'),
   loadMarkdownDoc('./core-concepts/server-data-fetching.md'),
+  loadMarkdownDoc('./core-concepts/loading-and-errors.md'),
   loadMarkdownDoc('./core-concepts/dynamic-routes-and-slugs.md'),
   loadMarkdownDoc('./core-concepts/api-routes-vs-typed-api.md'),
   loadMarkdownDoc('./core-concepts/typed-api-runtime-flow.md'),

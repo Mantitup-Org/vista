@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -445,6 +446,35 @@ function applySegmentBoundaries(dir: string, element: React.ReactElement): React
   return wrappedElement;
 }
 
+/**
+ * A route without any `error.tsx` still needs a boundary inside its layouts. Without one, a
+ * Server Component error in the page takes the whole document down with it.
+ */
+function applyDefaultErrorBoundary(
+  directoryChain: string[],
+  element: React.ReactElement
+): React.ReactElement {
+  if (directoryChain.some((dir) => resolveConventionModule(dir, 'error'))) {
+    return element;
+  }
+  return React.createElement(getRouteErrorBoundary(), {
+    serverErrorsOnly: true,
+    children: element,
+  } as any) as React.ReactElement;
+}
+
+/**
+ * Log a render error and return the digest React sends to the browser in its place. The
+ * digest is random: it links the browser's error to this log line and reveals nothing else.
+ */
+function reportFlightError(error: unknown, urlPath: string): string {
+  const existing = (error as { digest?: unknown } | null)?.digest;
+  const digest =
+    typeof existing === 'string' && existing ? existing : crypto.randomBytes(5).toString('hex');
+  console.error(`[vista:rsc] Error rendering ${urlPath} (digest: ${digest}):`, error);
+  return digest;
+}
+
 async function renderAppSubtreeElement(input: {
   subtreeRootDir: string;
   entryFilePath: string;
@@ -474,6 +504,7 @@ async function renderAppSubtreeElement(input: {
   for (let i = directoryChain.length - 1; i >= 0; i--) {
     element = applySegmentBoundaries(directoryChain[i], element);
   }
+  element = applyDefaultErrorBoundary(directoryChain, element);
 
   const layoutPaths =
     input.layoutPaths && input.layoutPaths.length > 0
@@ -685,10 +716,11 @@ function startUpstream(): void {
     const stream = flightServer.renderToPipeableStream(model, flightManifest, {
       onError(error) {
         capturedError = error;
-        if ((error as any)?.name !== 'NotFoundError') {
-          console.error('[vista:rsc] Upstream flight render error:', error);
-        }
         finishGate.resolve();
+        if ((error as any)?.name !== 'NotFoundError') {
+          const urlPath = res.req.path.replace(/^\/_?rsc/, '') || '/';
+          return reportFlightError(error, urlPath);
+        }
       },
     });
 

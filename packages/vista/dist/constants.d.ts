@@ -28,6 +28,8 @@ export declare const CONFIG_FLAG = "__VISTA_CONFIG__";
 export declare const CLIENT_REFS_FLAG = "__VISTA_CLIENT_REFERENCES__";
 /** RSC payload data */
 export declare const RSC_DATA_FLAG = "__VISTA_RSC_DATA__";
+/** Set when the HTML was rendered from an error fallback. Holds `{ message, digest }`. */
+export declare const SSR_ERROR_FLAG = "__VISTA_SSR_ERROR__";
 /** Build ID injection (webpack DefinePlugin) */
 export declare const BUILD_ID_DEFINE = "__VISTA_BUILD_ID__";
 /** Server-side flag (webpack DefinePlugin) */

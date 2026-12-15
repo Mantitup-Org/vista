@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const crypto_1 = __importDefault(require("crypto"));
 const express_1 = __importDefault(require("express"));
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
@@ -379,6 +380,29 @@ function applySegmentBoundaries(dir, element) {
     }
     return wrappedElement;
 }
+/**
+ * A route without any `error.tsx` still needs a boundary inside its layouts. Without one, a
+ * Server Component error in the page takes the whole document down with it.
+ */
+function applyDefaultErrorBoundary(directoryChain, element) {
+    if (directoryChain.some((dir) => (0, app_router_runtime_1.resolveConventionModule)(dir, 'error'))) {
+        return element;
+    }
+    return react_1.default.createElement(getRouteErrorBoundary(), {
+        serverErrorsOnly: true,
+        children: element,
+    });
+}
+/**
+ * Log a render error and return the digest React sends to the browser in its place. The
+ * digest is random: it links the browser's error to this log line and reveals nothing else.
+ */
+function reportFlightError(error, urlPath) {
+    const existing = error?.digest;
+    const digest = typeof existing === 'string' && existing ? existing : crypto_1.default.randomBytes(5).toString('hex');
+    console.error(`[vista:rsc] Error rendering ${urlPath} (digest: ${digest}):`, error);
+    return digest;
+}
 async function renderAppSubtreeElement(input) {
     const appDir = (0, app_dir_1.resolveAppDir)(input.cwd);
     let element = await createRenderableRouteModuleElement(input.entryFilePath, {
@@ -392,6 +416,7 @@ async function renderAppSubtreeElement(input) {
     for (let i = directoryChain.length - 1; i >= 0; i--) {
         element = applySegmentBoundaries(directoryChain[i], element);
     }
+    element = applyDefaultErrorBoundary(directoryChain, element);
     const layoutPaths = input.layoutPaths && input.layoutPaths.length > 0
         ? input.layoutPaths
         : directoryChain
@@ -549,10 +574,11 @@ function startUpstream() {
         const stream = flightServer.renderToPipeableStream(model, flightManifest, {
             onError(error) {
                 capturedError = error;
-                if (error?.name !== 'NotFoundError') {
-                    console.error('[vista:rsc] Upstream flight render error:', error);
-                }
                 finishGate.resolve();
+                if (error?.name !== 'NotFoundError') {
+                    const urlPath = res.req.path.replace(/^\/_?rsc/, '') || '/';
+                    return reportFlightError(error, urlPath);
+                }
             },
         });
         stream.pipe(gateStream);
