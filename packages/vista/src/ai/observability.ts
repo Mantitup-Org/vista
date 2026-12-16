@@ -7,6 +7,16 @@ export interface ObservabilityMetrics {
   toolCallsCount: number;
 }
 
+function formatPreview(value: unknown, maxLength: number): string {
+  if (typeof value === 'string') return JSON.stringify(value).slice(0, maxLength);
+  try {
+    const serialized = JSON.stringify(value);
+    return (serialized ?? String(value)).slice(0, maxLength);
+  } catch {
+    return String(value).slice(0, maxLength);
+  }
+}
+
 export class AgentTelemetry {
   private startTime: number = 0;
   private endTime: number = 0;
@@ -21,10 +31,10 @@ export class AgentTelemetry {
       this.handler = {
         onStepStart: (step) => console.log(`[vista:ai] Starting step ${step}...`),
         onToolCall: (call) =>
-          console.log(`[vista:ai] Tool call: ${call.name}(${JSON.stringify(call.arguments)})`),
+          console.log(`[vista:ai] Tool call: ${call.name}(${formatPreview(call.arguments, 200)})`),
         onToolResult: (res) =>
           console.log(
-            `[vista:ai] Tool result: ${res.name} -> ${JSON.stringify(res.result).slice(0, 80)}`
+            `[vista:ai] Tool result: ${res.name} -> ${formatPreview(res.result, 80)}`
           ),
         onError: (err) => console.error(`[vista:ai] Error:`, err),
       };

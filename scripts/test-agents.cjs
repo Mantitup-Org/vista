@@ -141,6 +141,43 @@ async function main() {
   assert.ok(errorReceived, 'onError must be called when SSE returns an error chunk');
   assert.equal(errorReceived.message, 'provider failed');
 
+  // Regression test for issue #250: void tool with observability enabled must not record a duplicate failed result
+  const { Agent } = require(path.join(vistaSrc, 'ai', 'agent.ts'));
+  for (const obsMode of [false, true, { onToolResult() { throw new Error('logger boom'); } }]) {
+    let tickCalls = 0;
+    let modelTurns = 0;
+    const voidAgent = new Agent({
+      name: 'void-tool-agent',
+      observability: obsMode,
+      tools: [
+        {
+          name: 'tick',
+          description: 'Increment counter and return void',
+          execute() {
+            tickCalls += 1;
+          },
+        },
+      ],
+      model: {
+        provider: 'local',
+        modelName: 'local',
+        async generateText({ messages }) {
+          if (modelTurns++ > 0) {
+            const toolMsg = messages.find((m) => m.role === 'tool');
+            assert.equal(typeof toolMsg.content, 'string', 'Serialized void tool message content must be a string');
+            return { text: 'done' };
+          }
+          return { text: '', toolCalls: [{ id: 'call_1', name: 'tick', arguments: {} }] };
+        },
+        async *streamText() {},
+      },
+    });
+    const execRes = await voidAgent.run('Tick once');
+    assert.equal(tickCalls, 1);
+    assert.equal(execRes.steps[0].toolResults.length, 1);
+    assert.equal(Boolean(execRes.steps[0].toolResults[0].isError), false);
+  }
+
   console.log('[test:agents] ALL PASSED');
 }
 
