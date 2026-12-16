@@ -132,3 +132,72 @@ test('useIsActive reads the RSC router pathname and tolerates trailing slashes',
   );
   assert(html.includes('>active<'), html);
 });
+
+test('external URLs with matching paths are never marked active in Link or useIsActive (#235)', () => {
+  const router = {
+    pathname: '/docs',
+    searchParams: new URLSearchParams(),
+    push() {},
+    replace() {},
+    back() {},
+    forward() {},
+    prefetch() {},
+    refresh() {},
+    isPending: false,
+  };
+
+  // 1. SSR check (typeof window === 'undefined')
+  function SsrProbe() {
+    return React.createElement(
+      'div',
+      null,
+      `${useIsActive('/docs')}|${useIsActive('https://other.test/docs')}|${useIsActive('//other.test/docs')}|${useIsActive('mailto:docs')}`
+    );
+  }
+  const ssrHtml = ReactDOMServer.renderToString(
+    React.createElement(RSCRouterContext.Provider, { value: router }, React.createElement(SsrProbe))
+  );
+  assert(ssrHtml.includes('>true|false|false|false<'), ssrHtml);
+
+  // 2. Client origin check (window.location.origin present, including prefix-spoofed origin)
+  const localOrigin = 'https://vista.example';
+  const spoofOrigin = 'https://vista.example.other.test';
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    location: {
+      origin: localOrigin,
+      href: `${localOrigin}/docs`,
+      pathname: '/docs',
+      search: '',
+    },
+  };
+  try {
+    assert.equal(comparablePath(`${localOrigin}/docs/`), '/docs');
+    assert.equal(comparablePath('https://other.test/docs/'), 'https://other.test/docs');
+    assert.equal(comparablePath(`${spoofOrigin}/docs/`), `${spoofOrigin}/docs`);
+
+    function ClientProbe() {
+      return React.createElement(
+        'div',
+        null,
+        [
+          useIsActive('/docs'),
+          useIsActive(`${localOrigin}/docs`),
+          useIsActive('https://other.test/docs'),
+          useIsActive(`${spoofOrigin}/docs`),
+          useIsActive('//other.test/docs'),
+        ].join('|')
+      );
+    }
+    const clientHtml = ReactDOMServer.renderToString(
+      React.createElement(RSCRouterContext.Provider, { value: router }, React.createElement(ClientProbe))
+    );
+    assert(clientHtml.includes('>true|true|false|false|false<'), clientHtml);
+  } finally {
+    if (prevWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWindow;
+    }
+  }
+});
