@@ -64,6 +64,8 @@ export default function ChatPage() {
 }
 ```
 
+`useAgent` posts JSON `{ prompt, messages, sessionId }` to `api`: `prompt` carries the current user turn, `messages` carries prior conversation history preceding `prompt`, and `Agent.normalizeInput` appends `prompt` once.
+
 `agent()` options used by the framework: `name`, `model`, `systemPrompt`, `tools`, `memory`, `maxSteps` (default 5), `temperature`, `observability`. Turn another agent into a tool with `.asTool({ description })`.
 
 `tool()` takes `name`, `description`, optional JSON-schema `parameters`, and `execute`.
