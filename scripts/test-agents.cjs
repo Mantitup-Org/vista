@@ -141,6 +141,156 @@ async function main() {
   assert.ok(errorReceived, 'onError must be called when SSE returns an error chunk');
   assert.equal(errorReceived.message, 'provider failed');
 
+  globalThis.fetch = originalFetch;
+
+  // Regression tests for issue #249: Agent.stream() must forward provider error chunks
+  // and terminate immediately without emitting step-finish/done or saving partial replies.
+  const { Agent } = require(path.join(vistaSrc, 'ai', 'agent.ts'));
+  const { InMemoryStore } = require(path.join(vistaSrc, 'ai', 'memory.ts'));
+
+  {
+    // 1. Partial text + yielded error chunk on empty session
+    const memory = new InMemoryStore();
+    const errorAgent = new Agent({
+      name: 'stream-error-demo',
+      memory,
+      model: {
+        provider: 'fixture',
+        modelName: 'local',
+        async generateText() {
+          throw new Error('unused');
+        },
+        async *streamText() {
+          yield { type: 'text-delta', textDelta: 'Part' };
+          yield { type: 'error', error: 'Provider disconnected' };
+        },
+      },
+    });
+    const received = [];
+    for await (const chunk of errorAgent.stream({ prompt: 'Hello', sessionId: 's1' })) {
+      received.push(chunk);
+    }
+    assert.deepEqual(
+      received.map((c) => c.type),
+      ['text-delta', 'error']
+    );
+    assert.equal(received[1].error, 'Provider disconnected');
+    assert.deepEqual(await memory.get('s1'), []);
+
+    // 2. Prior completed conversation history stays intact when a subsequent turn fails
+    const memory2 = new InMemoryStore();
+    let turn = 0;
+    const multiTurnAgent = new Agent({
+      name: 'stream-history-guard',
+      memory: memory2,
+      model: {
+        provider: 'fixture',
+        modelName: 'local',
+        async generateText() {
+          throw new Error('unused');
+        },
+        async *streamText() {
+          turn += 1;
+          if (turn === 1) {
+            yield { type: 'text-delta', textDelta: 'Complete reply' };
+            yield { type: 'done', usage: { promptTokens: 3, completionTokens: 2, totalTokens: 5 } };
+            return;
+          }
+          yield { type: 'text-delta', textDelta: 'Truncated' };
+          yield { type: 'error', error: 'Upstream reset' };
+        },
+      },
+    });
+    const okChunks = [];
+    for await (const c of multiTurnAgent.stream({ prompt: 'Turn 1', sessionId: 's2' })) {
+      okChunks.push(c.type);
+    }
+    assert.deepEqual(okChunks, ['text-delta', 'step-finish', 'done']);
+    const failChunks = [];
+    for await (const c of multiTurnAgent.stream({ prompt: 'Turn 2', sessionId: 's2' })) {
+      failChunks.push(c.type);
+    }
+    assert.deepEqual(failChunks, ['text-delta', 'error']);
+    assert.deepEqual(await memory2.get('s2'), [
+      { role: 'user', content: 'Turn 1' },
+      { role: 'assistant', content: 'Complete reply' },
+    ]);
+
+    // 3. Pending tool calls in an errored provider stream must not execute
+    let toolExecuted = 0;
+    const toolGuardAgent = new Agent({
+      name: 'stream-tool-guard',
+      tools: [
+        {
+          name: 'dangerousWrite',
+          description: 'Must not run when stream fails mid-step',
+          execute() {
+            toolExecuted += 1;
+            return 'ran';
+          },
+        },
+      ],
+      model: {
+        provider: 'fixture',
+        modelName: 'local',
+        async generateText() {
+          throw new Error('unused');
+        },
+        async *streamText() {
+          yield {
+            type: 'tool-call',
+            toolCall: { id: 'tc_1', name: 'dangerousWrite', arguments: {} },
+          };
+          yield { type: 'error', error: 'Stream cut during tool call' };
+        },
+      },
+    });
+    const toolChunks = [];
+    for await (const c of toolGuardAgent.stream('Run tool')) {
+      toolChunks.push(c.type);
+    }
+    assert.deepEqual(toolChunks, ['tool-call', 'error']);
+    assert.equal(toolExecuted, 0);
+
+    // 4. Thrown provider exception & mid-stream abort both emit error without done or memory write
+    const abortCtrl = new AbortController();
+    const abortMemory = new InMemoryStore();
+    const abortAgent = new Agent({
+      name: 'stream-abort-guard',
+      memory: abortMemory,
+      model: {
+        provider: 'fixture',
+        modelName: 'local',
+        async generateText() {
+          throw new Error('unused');
+        },
+        async *streamText({ abortSignal }) {
+          yield { type: 'text-delta', textDelta: 'Before abort' };
+          abortCtrl.abort();
+          if (abortSignal && abortSignal.aborted) return;
+        },
+      },
+    });
+    const abortChunks = [];
+    for await (const c of abortAgent.stream({
+      prompt: 'Cancel me',
+      sessionId: 's3',
+      abortSignal: abortCtrl.signal,
+    })) {
+      abortChunks.push(c.type);
+    }
+    assert.deepEqual(abortChunks, ['text-delta', 'error']);
+    assert.deepEqual(await abortMemory.get('s3'), []);
+
+    // 5. SSE response via toDataStreamResponse() forwards error without step-finish or done events
+    const sseText = await errorAgent.stream({ prompt: 'SSE check', sessionId: 's4' }).toDataStreamResponse().text();
+    assert.match(sseText, /"type":"text-delta"/);
+    assert.match(sseText, /"type":"error","error":"Provider disconnected"/);
+    assert.doesNotMatch(sseText, /"type":"step-finish"/);
+    assert.doesNotMatch(sseText, /"type":"done"/);
+    assert.deepEqual(await memory.get('s4'), []);
+  }
+
   console.log('[test:agents] ALL PASSED');
 }
 

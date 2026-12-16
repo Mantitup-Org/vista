@@ -312,25 +312,44 @@ export class Agent {
         let accumulatedText = '';
         const toolCalls: any[] = [];
 
-        for await (const chunk of self.model.streamText({
-          messages: conversationHistory,
-          systemPrompt,
-          tools: toolsList.length > 0 ? toolsList : undefined,
-          temperature: self.config.temperature,
-          maxTokens: self.config.maxTokens,
-          abortSignal,
-        })) {
-          if (chunk.type === 'text-delta' && chunk.textDelta) {
-            accumulatedText += chunk.textDelta;
-            yield chunk;
-          } else if (chunk.type === 'tool-call' && chunk.toolCall) {
-            toolCalls.push(chunk.toolCall);
-            yield chunk;
-          } else if (chunk.type === 'done' && chunk.usage) {
-            totalUsage.promptTokens += chunk.usage.promptTokens;
-            totalUsage.completionTokens += chunk.usage.completionTokens;
-            totalUsage.totalTokens += chunk.usage.totalTokens;
+        try {
+          for await (const chunk of self.model.streamText({
+            messages: conversationHistory,
+            systemPrompt,
+            tools: toolsList.length > 0 ? toolsList : undefined,
+            temperature: self.config.temperature,
+            maxTokens: self.config.maxTokens,
+            abortSignal,
+          })) {
+            if (chunk.type === 'text-delta' && chunk.textDelta) {
+              accumulatedText += chunk.textDelta;
+              yield chunk;
+            } else if (chunk.type === 'tool-call' && chunk.toolCall) {
+              toolCalls.push(chunk.toolCall);
+              yield chunk;
+            } else if (chunk.type === 'error') {
+              yield chunk.error ? chunk : { ...chunk, error: 'Model stream error' };
+              return;
+            } else if (chunk.type === 'done' && chunk.usage) {
+              totalUsage.promptTokens += chunk.usage.promptTokens;
+              totalUsage.completionTokens += chunk.usage.completionTokens;
+              totalUsage.totalTokens += chunk.usage.totalTokens;
+            }
           }
+        } catch (err: any) {
+          const errorMessage =
+            abortSignal?.aborted || err?.name === 'AbortError'
+              ? 'Agent execution aborted'
+              : typeof err === 'string' && err
+                ? err
+                : err?.message || 'Model stream error';
+          yield { type: 'error', error: errorMessage };
+          return;
+        }
+
+        if (abortSignal?.aborted) {
+          yield { type: 'error', error: 'Agent execution aborted' };
+          return;
         }
 
         // If no tool calls, generation is complete
