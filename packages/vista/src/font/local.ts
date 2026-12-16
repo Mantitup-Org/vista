@@ -106,7 +106,8 @@ export function createLocalFont(options: LocalFontOptions): FontResult {
   const familyName = `${LOCAL_FONT_PREFIX}${hashName(sources.map((s) => s.path).join('|') + _counter)}`;
   const className = `__font_${hashName(familyName)}`;
   const variableName = variable || `--font-local-${hashName(familyName)}`;
-  const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;
+  const normalizedFallbacks = fallback.map((entry) => entry.trim()).filter(Boolean);
+  const fontFamilyValue = [`'${familyName}'`, ...normalizedFallbacks].join(', ');
 
   // Preload URLs (woff2 first, or first source)
   const preloadUrls = sources.filter((s) => s.path.endsWith('.woff2')).map((s) => s.path);
