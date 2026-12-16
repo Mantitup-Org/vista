@@ -1,6 +1,17 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AgentTelemetry = void 0;
+function formatPreview(value, maxLength) {
+    if (typeof value === 'string')
+        return JSON.stringify(value).slice(0, maxLength);
+    try {
+        const serialized = JSON.stringify(value);
+        return (serialized ?? String(value)).slice(0, maxLength);
+    }
+    catch {
+        return String(value).slice(0, maxLength);
+    }
+}
 class AgentTelemetry {
     startTime = 0;
     endTime = 0;
@@ -14,8 +25,8 @@ class AgentTelemetry {
             // Default console logger
             this.handler = {
                 onStepStart: (step) => console.log(`[vista:ai] Starting step ${step}...`),
-                onToolCall: (call) => console.log(`[vista:ai] Tool call: ${call.name}(${JSON.stringify(call.arguments)})`),
-                onToolResult: (res) => console.log(`[vista:ai] Tool result: ${res.name} -> ${JSON.stringify(res.result).slice(0, 80)}`),
+                onToolCall: (call) => console.log(`[vista:ai] Tool call: ${call.name}(${formatPreview(call.arguments, 200)})`),
+                onToolResult: (res) => console.log(`[vista:ai] Tool result: ${res.name} -> ${formatPreview(res.result, 80)}`),
                 onError: (err) => console.error(`[vista:ai] Error:`, err),
             };
         }

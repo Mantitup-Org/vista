@@ -24,6 +24,15 @@ export interface AgentRunOptions {
   abortSignal?: AbortSignal;
 }
 
+function serializeToolResultContent(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return String(value);
+  }
+}
+
 export class Agent {
   public readonly name: string;
   private model: LanguageModel;
@@ -199,6 +208,9 @@ export class Agent {
           abortSignal,
         };
 
+        let rawOutput: any;
+        let toolExecFailed = false;
+        let errMessage = 'Tool execution failed';
         try {
           const args =
             typeof call.arguments === 'object' && call.arguments !== null
@@ -207,26 +219,13 @@ export class Agent {
                 ? JSON.parse(call.arguments || '{}')
                 : {};
 
-          const rawOutput = await registeredTool.execute(args, toolCtx);
-          const serializedOutput =
-            typeof rawOutput === 'string' ? rawOutput : JSON.stringify(rawOutput);
-
-          const successRes: ToolResult = {
-            toolCallId: call.id,
-            name: call.name,
-            result: rawOutput,
-          };
-          toolResults.push(successRes);
-          telemetry.recordToolResult(successRes);
-
-          conversationHistory.push({
-            role: 'tool',
-            name: call.name,
-            toolCallId: call.id,
-            content: serializedOutput,
-          });
+          rawOutput = await registeredTool.execute(args, toolCtx);
         } catch (toolError: any) {
-          const errMessage = toolError?.message || 'Tool execution failed';
+          toolExecFailed = true;
+          errMessage = toolError?.message || 'Tool execution failed';
+        }
+
+        if (toolExecFailed) {
           const failureRes: ToolResult = {
             toolCallId: call.id,
             name: call.name,
@@ -234,14 +233,32 @@ export class Agent {
             isError: true,
           };
           toolResults.push(failureRes);
-          telemetry.recordToolResult(failureRes);
-
           conversationHistory.push({
             role: 'tool',
             name: call.name,
             toolCallId: call.id,
             content: failureRes.result,
           });
+          try {
+            telemetry.recordToolResult(failureRes);
+          } catch {}
+        } else {
+          const serializedOutput = serializeToolResultContent(rawOutput);
+          const successRes: ToolResult = {
+            toolCallId: call.id,
+            name: call.name,
+            result: rawOutput,
+          };
+          toolResults.push(successRes);
+          conversationHistory.push({
+            role: 'tool',
+            name: call.name,
+            toolCallId: call.id,
+            content: serializedOutput,
+          });
+          try {
+            telemetry.recordToolResult(successRes);
+          } catch {}
         }
       }
 
@@ -382,7 +399,7 @@ export class Agent {
               agentName: self.name,
               abortSignal,
             });
-            const serialized = typeof result === 'string' ? result : JSON.stringify(result);
+            const serialized = serializeToolResultContent(result);
             yield {
               type: 'tool-result',
               toolResult: { toolCallId: call.id, name: call.name, result },
