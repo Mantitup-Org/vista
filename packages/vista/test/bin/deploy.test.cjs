@@ -645,3 +645,192 @@ test('netlify emitted ssr handler serializes body without wire headers or chunk 
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test('netlify emitted ssr handler preserves res.writeHead headers and rawQueryString', async () => {
+  const cwd = makeTempWorkspace();
+  const vm = require('node:vm');
+  try {
+    writeMinimalVistaArtifacts(cwd);
+    const adapter = getDeployAdapter('netlify');
+    await adapter.emit({
+      cwd,
+      vistaDir: path.join(cwd, '.vista'),
+      config: {},
+      deployConfig: resolveDeployConfig({}),
+      target: 'netlify',
+      dryRun: true,
+      skipBuild: true,
+      prod: true,
+      preview: false,
+      force: true,
+    });
+
+    const handlerSource = fs.readFileSync(path.join(cwd, 'netlify', 'functions', 'ssr.js'), 'utf8');
+    const output = {};
+    let mode = 'object';
+    let lastReqUrl = '';
+
+    vm.runInNewContext(handlerSource, {
+      exports: output,
+      __dirname: path.join(cwd, 'netlify', 'functions'),
+      Buffer,
+      URLSearchParams,
+      process: { env: {}, chdir() {} },
+      require(name) {
+        if (name === path.join(cwd, 'netlify', 'functions', '.vista', 'standalone', 'server.js')) {
+          return {
+            createRequestListener: () => (req, res) => {
+              lastReqUrl = req.url;
+              res.sendDate = false;
+              if (mode === 'object') {
+                res.writeHead(201, {
+                  'Content-Type': 'application/json',
+                  'X-Custom-Header': 'hello',
+                  'Set-Cookie': ['a=1', 'b=2'],
+                });
+                res.end(JSON.stringify({ ok: true }));
+              } else if (mode === 'statusMessage') {
+                res.writeHead(302, 'Found', { Location: '/login' });
+                res.end();
+              } else {
+                res.writeHead(200, [
+                  'Content-Type',
+                  'text/plain',
+                  'Set-Cookie',
+                  'c=3',
+                  'Set-Cookie',
+                  'd=4',
+                ]);
+                res.end('raw');
+              }
+            },
+          };
+        }
+        if (['path', 'http', 'stream'].includes(name)) return require(name);
+        throw new Error(`Unexpected handler import: ${name}`);
+      },
+    });
+
+    const resObj = await output.handler({
+      path: '/api/items',
+      rawQueryString: 'page=2&tag=a',
+      httpMethod: 'GET',
+      headers: {},
+    });
+    assert.equal(lastReqUrl, '/api/items?page=2&tag=a');
+    assert.equal(resObj.statusCode, 201);
+    assert.equal(resObj.headers['content-type'], 'application/json');
+    assert.equal(resObj.headers['x-custom-header'], 'hello');
+    assert.equal(JSON.stringify(resObj.multiValueHeaders['set-cookie']), '["a=1","b=2"]');
+    assert.equal(Buffer.from(resObj.body, 'base64').toString(), '{"ok":true}');
+
+    mode = 'statusMessage';
+    const resRedirect = await output.handler({
+      path: '/private',
+      httpMethod: 'GET',
+      headers: {},
+    });
+    assert.equal(resRedirect.statusCode, 302);
+    assert.equal(resRedirect.headers.location, '/login');
+
+    mode = 'rawArray';
+    const resRaw = await output.handler({
+      path: '/cookies',
+      httpMethod: 'GET',
+      headers: {},
+    });
+    assert.equal(resRaw.statusCode, 200);
+    assert.equal(resRaw.headers['content-type'], 'text/plain');
+    assert.equal(JSON.stringify(resRaw.multiValueHeaders['set-cookie']), '["c=3","d=4"]');
+    assert.equal(Buffer.from(resRaw.body, 'base64').toString(), 'raw');
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('cloudflare explicit --output standalone overrides existing static wrangler.toml', async () => {
+  const cwd = makeTempWorkspace();
+  try {
+    writeMinimalVistaArtifacts(cwd);
+    fs.writeFileSync(
+      path.join(cwd, 'wrangler.toml'),
+      'name = "my-vista-app"\npages_build_output_dir = ".vista/deploy/cloudflare"\n',
+      'utf8'
+    );
+
+    const result = await runDeploy({
+      cwd,
+      target: 'cloudflare',
+      output: 'standalone',
+      dryRun: true,
+      skipBuild: true,
+      force: true,
+      log: () => {},
+      warn: () => {},
+    });
+
+    assert.equal(result.status, 'emitted');
+    assert.equal(fs.existsSync(path.join(cwd, 'Dockerfile')), true);
+    const wrangler = fs.readFileSync(path.join(cwd, 'wrangler.toml'), 'utf8');
+    assert.match(wrangler, /\[\[containers\]\]/);
+    assert.equal(
+      fs.existsSync(path.join(cwd, '.vista', 'deploy', 'cloudflare', 'worker.js')),
+      true
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('netlify and vercel standalone function packs exclude .vista/deploy artifacts', async () => {
+  const cwd = makeTempWorkspace();
+  try {
+    writeMinimalVistaArtifacts(cwd);
+
+    await runDeploy({
+      cwd,
+      target: 'netlify',
+      output: 'standalone',
+      dryRun: true,
+      skipBuild: true,
+      force: true,
+      log: () => {},
+      warn: () => {},
+    });
+    assert.equal(
+      fs.existsSync(path.join(cwd, 'netlify', 'functions', '.vista', 'standalone', 'server.js')),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(cwd, 'netlify', 'functions', '.vista', 'deploy')),
+      false,
+      'Netlify function bundle must not recursively copy .vista/deploy'
+    );
+
+    await runDeploy({
+      cwd,
+      target: 'vercel',
+      output: 'standalone',
+      dryRun: true,
+      skipBuild: true,
+      force: true,
+      log: () => {},
+      warn: () => {},
+    });
+    assert.equal(
+      fs.existsSync(
+        path.join(cwd, '.vercel', 'output', 'functions', 'index.func', '.vista', 'standalone', 'server.js')
+      ),
+      true
+    );
+    assert.equal(
+      fs.existsSync(
+        path.join(cwd, '.vercel', 'output', 'functions', 'index.func', '.vista', 'deploy')
+      ),
+      false,
+      'Vercel function bundle must not copy .vista/deploy artifacts'
+    );
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});

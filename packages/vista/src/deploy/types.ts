@@ -9,6 +9,7 @@ export interface DeployContext {
   vistaDir: string;
   config: VistaConfig;
   deployConfig: ResolvedDeployConfig;
+  explicitOutput?: 'standalone' | 'static' | 'hybrid';
   target: ResolvedDeployTarget;
   dryRun: boolean;
   skipBuild: boolean;

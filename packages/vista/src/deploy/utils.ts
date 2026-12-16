@@ -10,7 +10,8 @@ const SKIP_COPY_DIRECTORY_NAMES = new Set(['.cache', '.turbo', '.vite', 'coverag
 export function copyDirectoryRecursive(
   sourceDir: string,
   targetDir: string,
-  seen: Set<string> = new Set()
+  seen: Set<string> = new Set(),
+  excludeDirNames?: ReadonlySet<string>
 ): void {
   if (!fs.existsSync(sourceDir)) return;
 
@@ -28,7 +29,12 @@ export function copyDirectoryRecursive(
   const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
 
   for (const entry of entries) {
-    if (SKIP_COPY_DIRECTORY_NAMES.has(entry.name)) continue;
+    if (
+      SKIP_COPY_DIRECTORY_NAMES.has(entry.name) ||
+      (excludeDirNames && excludeDirNames.has(entry.name))
+    ) {
+      continue;
+    }
 
     const from = path.join(sourceDir, entry.name);
     const to = path.join(targetDir, entry.name);
@@ -37,7 +43,7 @@ export function copyDirectoryRecursive(
       try {
         const targetStat = fs.statSync(from);
         if (targetStat.isDirectory()) {
-          copyDirectoryRecursive(from, to, seen);
+          copyDirectoryRecursive(from, to, seen, excludeDirNames);
         } else if (targetStat.isFile()) {
           ensureDir(path.dirname(to));
           fs.copyFileSync(from, to);
@@ -49,7 +55,7 @@ export function copyDirectoryRecursive(
     }
 
     if (entry.isDirectory()) {
-      copyDirectoryRecursive(from, to, seen);
+      copyDirectoryRecursive(from, to, seen, excludeDirNames);
     } else if (entry.isFile()) {
       fs.copyFileSync(from, to);
     }

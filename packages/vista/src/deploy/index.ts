@@ -41,6 +41,7 @@ function createContext(options: RunDeployOptions): DeployContext {
     vistaDir: path.join(cwd, BUILD_DIR),
     config,
     deployConfig,
+    explicitOutput: options.output,
     target,
     dryRun: Boolean(options.dryRun),
     skipBuild: Boolean(options.skipBuild),
