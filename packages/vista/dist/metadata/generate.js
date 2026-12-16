@@ -197,6 +197,10 @@ function generateOpenGraphMeta(og, base) {
             }
             else {
                 elements.push((0, jsx_runtime_1.jsx)("meta", { property: "og:image", content: resolveUrl(image.url, base) || '' }, `og:image:${index}`));
+                const secureImageUrl = resolveUrl(image.secureUrl, base);
+                if (secureImageUrl) {
+                    elements.push((0, jsx_runtime_1.jsx)("meta", { property: "og:image:secure_url", content: secureImageUrl }, `og:image:secure_url:${index}`));
+                }
                 if (image.width) {
                     elements.push((0, jsx_runtime_1.jsx)("meta", { property: "og:image:width", content: String(image.width) }, `og:image:width:${index}`));
                 }
