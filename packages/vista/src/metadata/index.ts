@@ -21,6 +21,7 @@ export type {
   RobotsRule,
   SitemapFile,
   SitemapEntry,
+  SitemapVideo,
   ManifestFile,
   ManifestIcon,
 } from './routes';

@@ -22,11 +22,40 @@ export type SitemapEntry = {
         languages?: Record<string, string>;
     };
     images?: string[];
-    videos?: Array<{
-        title: string;
-        thumbnail_loc: string;
-        description: string;
-    }>;
+    videos?: SitemapVideo[];
+};
+type SitemapVideoLocation = {
+    content_loc: string;
+    player_loc?: string;
+} | {
+    content_loc?: string;
+    player_loc: string;
+};
+export type SitemapVideo = SitemapVideoLocation & {
+    title: string;
+    thumbnail_loc: string;
+    description: string;
+    duration?: number;
+    expiration_date?: Date | string;
+    rating?: number;
+    view_count?: number;
+    publication_date?: Date | string;
+    family_friendly?: 'yes' | 'no' | boolean;
+    restriction?: {
+        relationship: 'allow' | 'deny';
+        content: string;
+    };
+    platform?: {
+        relationship: 'allow' | 'deny';
+        content: string;
+    };
+    requires_subscription?: 'yes' | 'no' | boolean;
+    uploader?: {
+        info?: string;
+        content?: string;
+    };
+    live?: 'yes' | 'no' | boolean;
+    tag?: string | string[];
 };
 export type SitemapFile = SitemapEntry[];
 export type ManifestIcon = {
@@ -64,3 +93,4 @@ export declare function sitemap(entries: SitemapFile): Response;
 export declare function manifest(data: ManifestFile): Response;
 /** Convert a MetadataRoute default-export payload into a Response. */
 export declare function metadataRouteToResponse(stem: 'robots' | 'sitemap' | 'manifest', payload: unknown): Response | null;
+export {};
