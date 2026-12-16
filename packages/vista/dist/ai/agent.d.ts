@@ -4,6 +4,7 @@ export interface AgentRunOptions {
     prompt?: string;
     messages?: Message[];
     sessionId?: string;
+    replaceHistory?: boolean;
     abortSignal?: AbortSignal;
 }
 export declare class Agent {
@@ -15,6 +16,7 @@ export declare class Agent {
     constructor(config: AgentConfig);
     private resolveSystemPrompt;
     private normalizeInput;
+    private buildConversationHistory;
     /**
      * Run the agent through a multi-step reasoning and tool-execution loop.
      */

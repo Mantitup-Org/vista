@@ -20,7 +20,7 @@ function useAgent(options = {}) {
             setIsLoading(false);
         }
     }, []);
-    const sendPrompt = (0, react_1.useCallback)(async (promptToSend, priorHistory = messages) => {
+    const sendPrompt = (0, react_1.useCallback)(async (promptToSend, priorHistory = messages, replaceHistory = false) => {
         if (!promptToSend.trim())
             return;
         const userMessage = { role: 'user', content: promptToSend };
@@ -40,6 +40,7 @@ function useAgent(options = {}) {
                     prompt: promptToSend,
                     messages: priorHistory,
                     sessionId,
+                    ...(replaceHistory ? { replaceHistory: true } : {}),
                 }),
                 signal: abortController.signal,
             });
@@ -124,7 +125,7 @@ function useAgent(options = {}) {
     const reload = (0, react_1.useCallback)(async () => {
         for (let idx = messages.length - 1; idx >= 0; idx--) {
             if (messages[idx].role === 'user') {
-                await sendPrompt(messages[idx].content, messages.slice(0, idx));
+                await sendPrompt(messages[idx].content, messages.slice(0, idx), true);
                 return;
             }
         }

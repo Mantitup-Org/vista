@@ -102,4 +102,65 @@ describe('useAgent request payload & generated route integration (#228)', () => 
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('replaces stale session memory turn and answer when reload() regenerates the last prompt', async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      const memory = new InMemoryStore();
+      await memory.save('regen-session', [
+        { role: 'user', content: 'explain rsc' },
+        { role: 'assistant', content: 'old stale answer' },
+      ]);
+
+      let seenByModel = null;
+      const memoryBot = new Agent({
+        name: 'memory-support',
+        memory,
+        model: {
+          provider: 'fixture',
+          modelName: 'local',
+          async generateText() {
+            throw new Error('unused');
+          },
+          async *streamText({ messages }) {
+            seenByModel = messages.map((m) => [m.role, m.content]);
+            yield { type: 'text-delta', textDelta: 'regenerated fresh answer' };
+            yield { type: 'done', usage: { promptTokens: 3, completionTokens: 3, totalTokens: 6 } };
+          },
+        },
+      });
+
+      let chat;
+      function Chat() {
+        chat = useAgent({
+          sessionId: 'regen-session',
+          initialMessages: [
+            { role: 'user', content: 'explain rsc' },
+            { role: 'assistant', content: 'old stale answer' },
+          ],
+        });
+        return null;
+      }
+      renderToString(React.createElement(Chat));
+
+      globalThis.fetch = async (_, init) => {
+        const { prompt, messages, sessionId, replaceHistory } = JSON.parse(String(init.body));
+        return memoryBot.stream({ prompt, messages, sessionId, replaceHistory }).toDataStreamResponse();
+      };
+
+      await chat.reload();
+
+      assert.deepEqual(seenByModel, [['user', 'explain rsc']]);
+      const updatedMemory = await memory.get('regen-session');
+      assert.deepEqual(
+        updatedMemory.map((m) => [m.role, m.content]),
+        [
+          ['user', 'explain rsc'],
+          ['assistant', 'regenerated fresh answer'],
+        ]
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

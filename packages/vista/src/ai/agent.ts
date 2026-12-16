@@ -21,6 +21,7 @@ export interface AgentRunOptions {
   prompt?: string;
   messages?: Message[];
   sessionId?: string;
+  replaceHistory?: boolean;
   abortSignal?: AbortSignal;
 }
 
@@ -67,6 +68,7 @@ export class Agent {
   private normalizeInput(input: string | Message[] | AgentRunOptions): {
     messages: Message[];
     sessionId?: string;
+    replaceHistory?: boolean;
     abortSignal?: AbortSignal;
   } {
     if (typeof input === 'string') {
@@ -82,25 +84,52 @@ export class Agent {
     return {
       messages,
       sessionId: input.sessionId,
+      replaceHistory: input.replaceHistory,
       abortSignal: input.abortSignal,
     };
+  }
+
+  private async buildConversationHistory(
+    incomingMessages: Message[],
+    sessionId?: string,
+    replaceHistory?: boolean
+  ): Promise<Message[]> {
+    if (!this.memory || !sessionId || replaceHistory) {
+      return [...incomingMessages];
+    }
+    const stored = await this.memory.get(sessionId);
+    if (
+      stored.length > 0 &&
+      incomingMessages.length >= stored.length &&
+      stored.every(
+        (m, i) =>
+          incomingMessages[i]?.role === m.role && incomingMessages[i]?.content === m.content
+      )
+    ) {
+      return [...incomingMessages];
+    }
+    return [...stored, ...incomingMessages];
   }
 
   /**
    * Run the agent through a multi-step reasoning and tool-execution loop.
    */
   async run(input: string | Message[] | AgentRunOptions): Promise<AgentExecutionResult> {
-    const { messages: incomingMessages, sessionId, abortSignal } = this.normalizeInput(input);
+    const {
+      messages: incomingMessages,
+      sessionId,
+      replaceHistory,
+      abortSignal,
+    } = this.normalizeInput(input);
     const telemetry = new AgentTelemetry(this.config.observability);
     telemetry.start();
 
     // Load memory history if session provided
-    let conversationHistory: Message[] = [];
-    if (this.memory && sessionId) {
-      const stored = await this.memory.get(sessionId);
-      conversationHistory = [...stored];
-    }
-    conversationHistory.push(...incomingMessages);
+    const conversationHistory = await this.buildConversationHistory(
+      incomingMessages,
+      sessionId,
+      replaceHistory
+    );
 
     const systemPrompt = await this.resolveSystemPrompt();
     const maxSteps = this.config.maxSteps || 5;
@@ -283,16 +312,20 @@ export class Agent {
    */
   stream(input: string | Message[] | AgentRunOptions): AgentStream {
     const self = this;
-    const { messages: incomingMessages, sessionId, abortSignal } = this.normalizeInput(input);
+    const {
+      messages: incomingMessages,
+      sessionId,
+      replaceHistory,
+      abortSignal,
+    } = this.normalizeInput(input);
 
     async function* streamGenerator(): AsyncIterable<StreamChunk> {
       // For streaming, we run the agent steps and yield incremental events
-      let conversationHistory: Message[] = [];
-      if (self.memory && sessionId) {
-        const stored = await self.memory.get(sessionId);
-        conversationHistory = [...stored];
-      }
-      conversationHistory.push(...incomingMessages);
+      const conversationHistory = await self.buildConversationHistory(
+        incomingMessages,
+        sessionId,
+        replaceHistory
+      );
 
       const systemPrompt = await self.resolveSystemPrompt();
       const maxSteps = self.config.maxSteps || 5;

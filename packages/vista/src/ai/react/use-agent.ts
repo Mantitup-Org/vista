@@ -54,7 +54,7 @@ export function useAgent(options: UseAgentOptions = {}): UseAgentResult {
   }, []);
 
   const sendPrompt = useCallback(
-    async (promptToSend: string, priorHistory: Message[] = messages) => {
+    async (promptToSend: string, priorHistory: Message[] = messages, replaceHistory = false) => {
       if (!promptToSend.trim()) return;
 
       const userMessage: Message = { role: 'user', content: promptToSend };
@@ -76,6 +76,7 @@ export function useAgent(options: UseAgentOptions = {}): UseAgentResult {
             prompt: promptToSend,
             messages: priorHistory,
             sessionId,
+            ...(replaceHistory ? { replaceHistory: true } : {}),
           }),
           signal: abortController.signal,
         });
@@ -171,7 +172,7 @@ export function useAgent(options: UseAgentOptions = {}): UseAgentResult {
   const reload = useCallback(async () => {
     for (let idx = messages.length - 1; idx >= 0; idx--) {
       if (messages[idx].role === 'user') {
-        await sendPrompt(messages[idx].content, messages.slice(0, idx));
+        await sendPrompt(messages[idx].content, messages.slice(0, idx), true);
         return;
       }
     }
