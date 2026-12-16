@@ -20,11 +20,11 @@ function useAgent(options = {}) {
             setIsLoading(false);
         }
     }, []);
-    const sendPrompt = (0, react_1.useCallback)(async (promptToSend) => {
+    const sendPrompt = (0, react_1.useCallback)(async (promptToSend, priorHistory = messages) => {
         if (!promptToSend.trim())
             return;
         const userMessage = { role: 'user', content: promptToSend };
-        const newMessages = [...messages, userMessage];
+        const newMessages = [...priorHistory, userMessage];
         setMessages(newMessages);
         setInput('');
         setIsLoading(true);
@@ -32,12 +32,13 @@ function useAgent(options = {}) {
         const abortController = new AbortController();
         abortControllerRef.current = abortController;
         try {
+            // Send only prior history in `messages`; `Agent.normalizeInput` appends `prompt` as the active user turn.
             const response = await fetch(api, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     prompt: promptToSend,
-                    messages: newMessages,
+                    messages: priorHistory,
                     sessionId,
                 }),
                 signal: abortController.signal,
@@ -121,9 +122,11 @@ function useAgent(options = {}) {
         await sendPrompt(promptToSend);
     }, [input, sendPrompt]);
     const reload = (0, react_1.useCallback)(async () => {
-        const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user');
-        if (lastUserMessage) {
-            await sendPrompt(lastUserMessage.content);
+        for (let idx = messages.length - 1; idx >= 0; idx--) {
+            if (messages[idx].role === 'user') {
+                await sendPrompt(messages[idx].content, messages.slice(0, idx));
+                return;
+            }
         }
     }, [messages, sendPrompt]);
     return {
