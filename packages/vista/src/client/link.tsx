@@ -108,13 +108,16 @@ export const formatUrl = (url: Url): string => {
  */
 export function comparablePath(url: string): string {
   let path = url;
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  if (origin && path.startsWith(origin)) {
-    path = path.slice(origin.length);
-  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
-    // Absolute URL on another origin (or unknown origin during SSR): keep path only.
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path) || (origin && path.startsWith('//'))) {
     try {
-      path = new URL(path).pathname;
+      const parsed = path.startsWith('//') ? new URL(path, window.location.href) : new URL(path);
+      if (origin && parsed.origin !== origin) {
+        const extPath = parsed.pathname || '/';
+        const normalizedExt = extPath.length > 1 ? extPath.replace(/\/+$/, '') || '/' : extPath;
+        return `${parsed.origin}${normalizedExt}`;
+      }
+      path = parsed.pathname;
     } catch {
       return path;
     }
@@ -133,9 +136,7 @@ const prefetchUrl = (url: string) => {
   if (typeof window === 'undefined') return;
 
   // Don't prefetch external URLs
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    if (!url.startsWith(window.location.origin)) return;
-  }
+  if (!isInternalUrl(url)) return;
 
   prefetchedUrls.add(url);
 
@@ -155,15 +156,24 @@ function isInternalUrl(url: string): boolean {
   if (!url) return false;
   // Hash-only links
   if (url.startsWith('#')) return false;
-  // Protocol-relative or absolute external
-  if (url.startsWith('//')) return false;
-  // Non-http protocols
+  // Protocol-relative URLs are only internal when matching the active browser origin
+  if (url.startsWith('//')) {
+    if (typeof window === 'undefined' || !window.location?.origin) return false;
+    try {
+      return new URL(url, window.location.href).origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }
+  // Scheme-prefixed URLs
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      if (typeof window !== 'undefined' && !url.startsWith(window.location.origin)) {
+    if (/^https?:\/\//i.test(url)) {
+      if (typeof window === 'undefined' || !window.location?.origin) return false;
+      try {
+        return new URL(url).origin === window.location.origin;
+      } catch {
         return false;
       }
-      return true;
     }
     return false; // mailto:, tel:, ftp:, etc.
   }
@@ -243,12 +253,16 @@ export const Link = React.forwardRef<HTMLAnchorElement, LinkProps>(
     // Check if link is active (current route)
     useEffect(() => {
       if (typeof window !== 'undefined') {
+        if (!internal) {
+          setIsActive(false);
+          return;
+        }
         // Exact match or starts-with for nested routes (excluding query/hash)
         const exact = pathname === targetPathname;
         const partial = targetPathname !== '/' && pathname.startsWith(targetPathname + '/');
         setIsActive(exact || partial);
       }
-    }, [targetPathname, pathname]);
+    }, [internal, targetPathname, pathname]);
 
     // Prefetch on viewport intersection (skip for external links & auto mode)
     useEffect(() => {
@@ -452,7 +466,7 @@ export const useIsActive = (path: string): boolean => {
     rscRouter?.pathname ||
     legacyPathname ||
     (typeof window !== 'undefined' ? window.location.pathname : '');
-  if (!pathname) return false;
+  if (!pathname || !isInternalUrl(path)) return false;
   return comparablePath(pathname) === comparablePath(path);
 };
 
