@@ -83,5 +83,22 @@ describe('metadata route helpers', () => {
     assert.match(withTwoVideosXml, /<video:tag>ssr &amp; xml<\/video:tag>/);
     assert.match(withTwoVideosXml, /<video:player_loc>https:\/\/player\.example\.org\/embed\/2<\/video:player_loc>/);
     assert.match(withTwoVideosXml, /<video:family_friendly>yes<\/video:family_friendly>/);
+
+    const edgeXml = serializeSitemap([
+      {
+        url: 'https://example.org/invalid-video-and-date',
+        lastModified: new Date('not-a-valid-date'),
+        videos: [
+          {
+            title: 'Missing locators',
+            description: 'Should be omitted rather than emitting invalid Google video entry',
+            thumbnail_loc: 'https://example.org/thumb.jpg',
+          },
+        ],
+      },
+    ]);
+    assert.doesNotMatch(edgeXml, /<lastmod>/);
+    assert.doesNotMatch(edgeXml, /<video:video>/);
+    assert.doesNotMatch(edgeXml, /xmlns:video=/);
   });
 });

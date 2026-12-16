@@ -24,12 +24,17 @@ export type SitemapEntry = {
     images?: string[];
     videos?: SitemapVideo[];
 };
-export type SitemapVideo = {
+type SitemapVideoLocation = {
+    content_loc: string;
+    player_loc?: string;
+} | {
+    content_loc?: string;
+    player_loc: string;
+};
+export type SitemapVideo = SitemapVideoLocation & {
     title: string;
     thumbnail_loc: string;
     description: string;
-    content_loc?: string;
-    player_loc?: string;
     duration?: number;
     expiration_date?: Date | string;
     rating?: number;
@@ -88,3 +93,4 @@ export declare function sitemap(entries: SitemapFile): Response;
 export declare function manifest(data: ManifestFile): Response;
 /** Convert a MetadataRoute default-export payload into a Response. */
 export declare function metadataRouteToResponse(stem: 'robots' | 'sitemap' | 'manifest', payload: unknown): Response | null;
+export {};

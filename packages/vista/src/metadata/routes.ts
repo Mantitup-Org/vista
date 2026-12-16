@@ -28,12 +28,14 @@ export type SitemapEntry = {
   videos?: SitemapVideo[];
 };
 
-export type SitemapVideo = {
+type SitemapVideoLocation =
+  | { content_loc: string; player_loc?: string }
+  | { content_loc?: string; player_loc: string };
+
+export type SitemapVideo = SitemapVideoLocation & {
   title: string;
   thumbnail_loc: string;
   description: string;
-  content_loc?: string;
-  player_loc?: string;
   duration?: number;
   expiration_date?: Date | string;
   rating?: number;
@@ -101,7 +103,9 @@ function escapeXml(value: string): string {
 
 function formatLastModified(value: string | Date | undefined): string | undefined {
   if (!value) return undefined;
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+  }
   return value;
 }
 
@@ -241,6 +245,9 @@ export function serializeSitemap(entries: SitemapFile): string {
         parts.push(`<image:image><image:loc>${escapeXml(image)}</image:loc></image:image>`);
       }
       for (const video of entry.videos || []) {
+        if (!video?.content_loc?.trim() && !video?.player_loc?.trim()) {
+          continue;
+        }
         hasVideos = true;
         parts.push(serializeSitemapVideo(video));
       }

@@ -25,8 +25,9 @@ function escapeXml(value) {
 function formatLastModified(value) {
     if (!value)
         return undefined;
-    if (value instanceof Date)
-        return value.toISOString();
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+    }
     return value;
 }
 /** Serialize a Robots object to robots.txt body text. */
@@ -156,6 +157,9 @@ function serializeSitemap(entries) {
             parts.push(`<image:image><image:loc>${escapeXml(image)}</image:loc></image:image>`);
         }
         for (const video of entry.videos || []) {
+            if (!video?.content_loc?.trim() && !video?.player_loc?.trim()) {
+                continue;
+            }
             hasVideos = true;
             parts.push(serializeSitemapVideo(video));
         }
