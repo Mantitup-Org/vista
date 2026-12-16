@@ -21,7 +21,7 @@ function isStaticOnlyDeploy(ctx) {
         return true;
     }
     if (ctx.target === 'cloudflare') {
-        if (ctx.config.deploy?.output === 'standalone') {
+        if (ctx.explicitOutput === 'standalone' || ctx.config.deploy?.output === 'standalone') {
             return false;
         }
         if (process.env.CF_PAGES === '1' || process.env.CLOUDFLARE_PAGES) {
@@ -111,7 +111,8 @@ const listener = standalone.createRequestListener
   : standalone.startStandaloneServer({ listen: false });
 
 function queryFromEvent(event) {
-  if (event.rawQuery) return '?' + event.rawQuery;
+  const raw = event.rawQuery || event.rawQueryString;
+  if (raw) return raw.startsWith('?') ? raw : '?' + raw;
   const params = event.multiValueQueryStringParameters || event.queryStringParameters || {};
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -175,8 +176,44 @@ function createServerResponse(req) {
   dummySocket.destroy = function() {};
   res.assignSocket(dummySocket);
 
+  const origWriteHead = res.writeHead.bind(res);
   const origWrite = res.write.bind(res);
   const origEnd = res.end.bind(res);
+
+  res.writeHead = function writeHead(statusCode, statusMessage, headers) {
+    let message = statusMessage;
+    let headerArg = headers;
+    if (typeof statusMessage !== 'string') {
+      headerArg = statusMessage;
+      message = undefined;
+    }
+    if (headerArg) {
+      if (Array.isArray(headerArg)) {
+        const grouped = Object.create(null);
+        for (let i = 0; i + 1 < headerArg.length; i += 2) {
+          const name = String(headerArg[i]).toLowerCase();
+          const value = String(headerArg[i + 1]);
+          if (grouped[name] === undefined) {
+            grouped[name] = value;
+          } else if (Array.isArray(grouped[name])) {
+            grouped[name].push(value);
+          } else {
+            grouped[name] = [grouped[name], value];
+          }
+        }
+        for (const [key, value] of Object.entries(grouped)) {
+          res.setHeader(key, value);
+        }
+      } else if (typeof headerArg === 'object') {
+        for (const [key, value] of Object.entries(headerArg)) {
+          if (value !== undefined) {
+            res.setHeader(key, value);
+          }
+        }
+      }
+    }
+    return message !== undefined ? origWriteHead(statusCode, message) : origWriteHead(statusCode);
+  };
 
   res.write = function write(chunk, encoding, cb) {
     let actualCb = cb;
@@ -354,7 +391,7 @@ function packVercelFullRuntime(ctx) {
         (0, utils_1.copyDirectoryRecursive)(vistaStatic, path_1.default.join(staticDir, '_vista', 'static'));
     }
     // Keep the standalone layout: <root>/.vista/standalone/server.js so projectRoot is <root>.
-    (0, utils_1.copyDirectoryRecursive)(ctx.vistaDir, path_1.default.join(funcDir, '.vista'));
+    (0, utils_1.copyDirectoryRecursive)(ctx.vistaDir, path_1.default.join(funcDir, '.vista'), new Set(), new Set(['deploy']));
     packRuntimeNodeModules(ctx.cwd, funcDir);
     writeVercelNodeHandler(funcDir);
     const config = {

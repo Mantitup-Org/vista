@@ -19,7 +19,7 @@ function ensureDir(absolutePath) {
     fs_1.default.mkdirSync(absolutePath, { recursive: true });
 }
 const SKIP_COPY_DIRECTORY_NAMES = new Set(['.cache', '.turbo', '.vite', 'coverage']);
-function copyDirectoryRecursive(sourceDir, targetDir, seen = new Set()) {
+function copyDirectoryRecursive(sourceDir, targetDir, seen = new Set(), excludeDirNames) {
     if (!fs_1.default.existsSync(sourceDir))
         return;
     let realSource = sourceDir;
@@ -36,15 +36,17 @@ function copyDirectoryRecursive(sourceDir, targetDir, seen = new Set()) {
     ensureDir(targetDir);
     const entries = fs_1.default.readdirSync(sourceDir, { withFileTypes: true });
     for (const entry of entries) {
-        if (SKIP_COPY_DIRECTORY_NAMES.has(entry.name))
+        if (SKIP_COPY_DIRECTORY_NAMES.has(entry.name) ||
+            (excludeDirNames && excludeDirNames.has(entry.name))) {
             continue;
+        }
         const from = path_1.default.join(sourceDir, entry.name);
         const to = path_1.default.join(targetDir, entry.name);
         if (entry.isSymbolicLink()) {
             try {
                 const targetStat = fs_1.default.statSync(from);
                 if (targetStat.isDirectory()) {
-                    copyDirectoryRecursive(from, to, seen);
+                    copyDirectoryRecursive(from, to, seen, excludeDirNames);
                 }
                 else if (targetStat.isFile()) {
                     ensureDir(path_1.default.dirname(to));
@@ -57,7 +59,7 @@ function copyDirectoryRecursive(sourceDir, targetDir, seen = new Set()) {
             continue;
         }
         if (entry.isDirectory()) {
-            copyDirectoryRecursive(from, to, seen);
+            copyDirectoryRecursive(from, to, seen, excludeDirNames);
         }
         else if (entry.isFile()) {
             fs_1.default.copyFileSync(from, to);

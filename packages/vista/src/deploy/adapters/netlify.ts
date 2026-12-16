@@ -94,7 +94,7 @@ export const netlifyAdapter: DeployAdapter = {
     const functionDir = path.join(ctx.cwd, 'netlify', 'functions');
     fs.rmSync(functionDir, { recursive: true, force: true });
     writeNetlifySsrHandler(functionDir);
-    copyDirectoryRecursive(ctx.vistaDir, path.join(functionDir, '.vista'));
+    copyDirectoryRecursive(ctx.vistaDir, path.join(functionDir, '.vista'), new Set(), new Set(['deploy']));
     packRuntimeNodeModules(ctx.cwd, functionDir);
     const netlifyTomlPath = writeFullRuntimeNetlifyToml(ctx);
 
