@@ -34,7 +34,7 @@ export interface UrlObject {
   hash?: string;
 }
 
-type Url = string | UrlObject;
+type Url = string | UrlObject | URL;
 
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
   /** Destination URL (string or URL object) */
@@ -78,9 +78,14 @@ function queryToString(query: UrlObject['query']): string {
  * Normalize href (string or URL object) to a string. Query parameters are always
  * placed before the fragment, even when the base `href` already carries a `#hash`.
  */
+function isWhatwgUrl(value: object): value is URL {
+  return value instanceof URL || Object.prototype.toString.call(value) === '[object URL]';
+}
+
 export const formatUrl = (url: Url): string => {
   if (typeof url === 'string') return url;
   if (typeof url !== 'object' || url === null) return '';
+  if (isWhatwgUrl(url)) return url.href;
 
   let base = url.href ?? url.pathname ?? '';
   let hash = '';

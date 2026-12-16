@@ -102,6 +102,36 @@ test('formatUrl places query parameters before an existing #hash', () => {
   assert.equal(formatUrl({ href: '/docs?a=1', query: { b: '2' }, hash: '#x' }), '/docs?a=1&b=2#x');
 });
 
+test('formatUrl and Link preserve query parameters without duplication when href or as is a native URL', () => {
+
+  const href = new URL('https://example.org/catalog?tag=red&tag=blue#items');
+  assert.equal(formatUrl(href), href.href);
+  assert.deepEqual(new URL(formatUrl(href)).searchParams.getAll('tag'), ['red', 'blue']);
+
+  const html = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(Link, { href }, 'Items')
+  );
+  assert.equal(html, '<a href="https://example.org/catalog?tag=red&amp;tag=blue#items">Items</a>');
+
+  const asUrl = new URL('https://example.org/catalog/featured?tag=red&tag=blue#top');
+  const asHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(Link, { href: '/catalog/[slug]', as: asUrl }, 'Featured')
+  );
+  assert.equal(asHtml, '<a href="https://example.org/catalog/featured?tag=red&amp;tag=blue#top">Featured</a>');
+
+  const crossRealmUrl = Object.defineProperty(
+    {
+      href: 'https://example.org/search?q=vista&q=rsc#results',
+      pathname: '/search',
+      search: '?q=vista&q=rsc',
+      hash: '#results',
+    },
+    Symbol.toStringTag,
+    { value: 'URL' }
+  );
+  assert.equal(formatUrl(crossRealmUrl), 'https://example.org/search?q=vista&q=rsc#results');
+});
+
 test('comparablePath ignores trailing slashes, query, hash and same-origin hosts', () => {
   assert.equal(comparablePath('/docs/'), '/docs');
   assert.equal(comparablePath('/docs/react-app/?tab=1#intro'), '/docs/react-app');

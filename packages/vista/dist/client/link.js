@@ -63,11 +63,16 @@ function queryToString(query) {
  * Normalize href (string or URL object) to a string. Query parameters are always
  * placed before the fragment, even when the base `href` already carries a `#hash`.
  */
+function isWhatwgUrl(value) {
+    return value instanceof URL || Object.prototype.toString.call(value) === '[object URL]';
+}
 const formatUrl = (url) => {
     if (typeof url === 'string')
         return url;
     if (typeof url !== 'object' || url === null)
         return '';
+    if (isWhatwgUrl(url))
+        return url.href;
     let base = url.href ?? url.pathname ?? '';
     let hash = '';
     const hashIndex = base.indexOf('#');
