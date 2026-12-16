@@ -17,6 +17,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.resolveSafeLocalFilePath = resolveSafeLocalFilePath;
 exports.fetchRemoteImage = fetchRemoteImage;
 exports.isAllowedRemoteUrl = isAllowedRemoteUrl;
 exports.createImageHandler = createImageHandler;
@@ -67,20 +68,95 @@ function detectSharp() {
 // ---------------------------------------------------------------------------
 // Fetch image source
 // ---------------------------------------------------------------------------
-function fetchLocalFile(filePath, cwd) {
-    // Resolve against public/ directory
-    const publicPath = path_1.default.join(cwd, 'public', filePath);
-    if (fs_1.default.existsSync(publicPath)) {
-        return fs_1.default.promises.readFile(publicPath);
+const ALLOWED_LOCAL_IMAGE_EXTENSIONS = new Set([
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.avif',
+    '.svg',
+    '.ico',
+    '.bmp',
+    '.tif',
+    '.tiff',
+]);
+class InvalidImagePathError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'InvalidImagePathError';
     }
-    // Also try app/ directory
-    const appPath = path_1.default.join((0, app_dir_1.resolveAppDir)(cwd), filePath);
-    if (fs_1.default.existsSync(appPath)) {
-        return fs_1.default.promises.readFile(appPath);
+}
+function isPathInsideRoot(rootDir, targetPath) {
+    const rel = path_1.default.relative(rootDir, targetPath);
+    return rel !== '' && !rel.startsWith('..') && !path_1.default.isAbsolute(rel);
+}
+function resolveSafeLocalFilePath(filePath, cwd) {
+    const withoutQuery = filePath.split(/[?#]/)[0];
+    if (!withoutQuery || withoutQuery.includes('\0')) {
+        throw new InvalidImagePathError(`Invalid local image path: ${filePath}`);
+    }
+    let decoded;
+    try {
+        decoded = decodeURIComponent(withoutQuery);
+    }
+    catch {
+        throw new InvalidImagePathError(`Malformed local image path: ${filePath}`);
+    }
+    if (decoded.includes('\0') || decoded.includes('\\') || /^[a-zA-Z]:/.test(decoded)) {
+        throw new InvalidImagePathError(`Invalid local image path: ${filePath}`);
+    }
+    const normalizedRel = decoded.replace(/^\/+/, '');
+    const segments = normalizedRel.split('/');
+    if (!normalizedRel ||
+        segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+        throw new InvalidImagePathError(`Path traversal not allowed: ${filePath}`);
+    }
+    const ext = path_1.default.extname(normalizedRel).toLowerCase();
+    if (!ALLOWED_LOCAL_IMAGE_EXTENSIONS.has(ext)) {
+        throw new InvalidImagePathError(`Unsupported local image file type: ${filePath}`);
+    }
+    const allowedRoots = [path_1.default.join(cwd, 'public'), (0, app_dir_1.resolveAppDir)(cwd)];
+    for (const rootDir of allowedRoots) {
+        if (!fs_1.default.existsSync(rootDir))
+            continue;
+        let rootReal;
+        try {
+            rootReal = fs_1.default.realpathSync(rootDir);
+        }
+        catch {
+            continue;
+        }
+        const candidate = path_1.default.resolve(rootDir, normalizedRel);
+        if (!isPathInsideRoot(rootDir, candidate)) {
+            throw new InvalidImagePathError(`Path traversal not allowed: ${filePath}`);
+        }
+        if (!fs_1.default.existsSync(candidate))
+            continue;
+        let candidateReal;
+        try {
+            candidateReal = fs_1.default.realpathSync(candidate);
+        }
+        catch {
+            continue;
+        }
+        if (!isPathInsideRoot(rootReal, candidateReal)) {
+            throw new InvalidImagePathError(`Symlink escape not allowed: ${filePath}`);
+        }
+        if (fs_1.default.statSync(candidateReal).isFile()) {
+            return candidateReal;
+        }
+    }
+    return null;
+}
+function fetchLocalFile(filePath, cwd) {
+    const resolved = resolveSafeLocalFilePath(filePath, cwd);
+    if (resolved) {
+        return fs_1.default.promises.readFile(resolved);
     }
     throw new Error(`Image not found: ${filePath}`);
 }
-function fetchRemoteImage(url, config, maxRedirects = 5) {
+function fetchRemoteImage(url, config, maxRedirects = 5, isDev = false) {
     return new Promise((resolve, reject) => {
         let parsedUrl;
         try {
@@ -112,11 +188,11 @@ function fetchRemoteImage(url, config, maxRedirects = 5) {
                     reject(new Error(`Invalid redirect location header: ${response.headers.location}`));
                     return;
                 }
-                if (config && !isAllowedRemoteUrl(redirectUrl, config)) {
+                if (config && !isAllowedRemoteUrl(redirectUrl, config, isDev)) {
                     reject(new Error(`Redirect target not allowed by image configuration: ${redirectUrl}`));
                     return;
                 }
-                fetchRemoteImage(redirectUrl, config, maxRedirects - 1)
+                fetchRemoteImage(redirectUrl, config, maxRedirects - 1, isDev)
                     .then(resolve)
                     .catch(reject);
                 return;
@@ -140,7 +216,7 @@ function fetchRemoteImage(url, config, maxRedirects = 5) {
 // ---------------------------------------------------------------------------
 // Domain / remote pattern validation
 // ---------------------------------------------------------------------------
-function isAllowedRemoteUrl(url, config) {
+function isAllowedRemoteUrl(url, config, isDev = false) {
     try {
         const parsed = new url_1.URL(url);
         // Block non-http/https protocols
@@ -173,7 +249,7 @@ function isAllowedRemoteUrl(url, config) {
         }
         // If no domains/patterns configured, allow all in dev, block in prod
         if (config.domains.length === 0 && config.remotePatterns.length === 0) {
-            return true; // Allow all when no restrictions configured
+            return isDev;
         }
         return false;
     }
@@ -210,8 +286,14 @@ function detectFormat(buffer) {
         return 'jpeg';
     if (buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46)
         return 'webp';
-    // Check for SVG
-    const header = buffer.slice(0, 256).toString('utf8').trim();
+    // Check for SVG (strip optional UTF-8 BOM and leading XML comments)
+    const header = buffer
+        .slice(0, 512)
+        .toString('utf8')
+        .replace(/^\uFEFF/, '')
+        .replace(/^(\s*<!--[\s\S]*?-->\s*)+/, '')
+        .trim()
+        .toLowerCase();
     if (header.startsWith('<?xml') || header.startsWith('<svg'))
         return 'svg';
     // AVIF (ftyp box)
@@ -332,24 +414,39 @@ function createImageHandler(cwd, isDev, customConfig) {
             // Fetch source image
             let sourceBuffer;
             const isRemote = url.startsWith('http://') || url.startsWith('https://');
+            const hasSvgExtension = (() => {
+                try {
+                    const pathname = isRemote ? new url_1.URL(url).pathname : url.split(/[?#]/)[0];
+                    return pathname.toLowerCase().endsWith('.svg');
+                }
+                catch {
+                    return url.toLowerCase().endsWith('.svg');
+                }
+            })();
+            if (!config.dangerouslyAllowSVG && hasSvgExtension) {
+                res
+                    .status(400)
+                    .send('SVG images are not allowed. Set dangerouslyAllowSVG in image config.');
+                return;
+            }
             if (isRemote) {
-                if (!isAllowedRemoteUrl(url, config)) {
+                if (!isAllowedRemoteUrl(url, config, isDev)) {
                     res.status(400).send('Remote image URL not allowed by configuration');
                     return;
                 }
-                // SVG safety check
-                if (!config.dangerouslyAllowSVG && url.endsWith('.svg')) {
-                    res
-                        .status(400)
-                        .send('SVG images are not allowed. Set dangerouslyAllowSVG in image config.');
-                    return;
-                }
-                sourceBuffer = await fetchRemoteImage(url, config);
+                sourceBuffer = await fetchRemoteImage(url, config, 5, isDev);
             }
             else {
                 // Local file
                 const cleanedUrl = url.startsWith('/') ? url.slice(1) : url;
                 sourceBuffer = await fetchLocalFile(cleanedUrl, cwd);
+            }
+            // Enforce dangerouslyAllowSVG on sniffed content too (blocks extensionless/query-bypassed SVGs)
+            if (!config.dangerouslyAllowSVG && detectFormat(sourceBuffer) === 'svg') {
+                res
+                    .status(400)
+                    .send('SVG images are not allowed. Set dangerouslyAllowSVG in image config.');
+                return;
             }
             // Process the image
             let result;
@@ -387,7 +484,10 @@ function createImageHandler(cwd, isDev, customConfig) {
         catch (err) {
             const message = err?.message || String(err);
             console.error(`[vista:image] Error processing image: ${message}`);
-            if (message.includes('not found')) {
+            if (err instanceof InvalidImagePathError) {
+                res.status(400).send('Invalid local image path');
+            }
+            else if (message.includes('not found')) {
                 res.status(404).send(`Image not found`);
             }
             else {

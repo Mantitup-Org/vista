@@ -14,6 +14,7 @@
  */
 import type { Request, Response } from 'express';
 import { type ImageConfigComplete } from '../image/image-config';
-export declare function fetchRemoteImage(url: string, config?: ImageConfigComplete, maxRedirects?: number): Promise<Buffer>;
-export declare function isAllowedRemoteUrl(url: string, config: ImageConfigComplete): boolean;
+export declare function resolveSafeLocalFilePath(filePath: string, cwd: string): string | null;
+export declare function fetchRemoteImage(url: string, config?: ImageConfigComplete, maxRedirects?: number, isDev?: boolean): Promise<Buffer>;
+export declare function isAllowedRemoteUrl(url: string, config: ImageConfigComplete, isDev?: boolean): boolean;
 export declare function createImageHandler(cwd: string, isDev: boolean, customConfig?: Partial<ImageConfigComplete>): (req: Request, res: Response) => Promise<void>;
