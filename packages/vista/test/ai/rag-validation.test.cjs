@@ -40,6 +40,18 @@ test('InMemoryVectorStore.search skips empty document vectors but keeps orthogon
   assert.equal(matches[1].score, 0);
 });
 
+test('InMemoryVectorStore.search skips stored zero vectors so they cannot outrank negative matches', () => {
+  const store = new InMemoryVectorStore();
+  store.addDocuments([
+    { id: 'zero', text: 'zero vector', vector: [0, 0] },
+    { id: 'negative', text: 'opposite vector', vector: [-1, 0] },
+  ]);
+
+  const matches = store.search([1, 0], 1);
+  assert.deepEqual(matches.map((m) => m.id), ['negative']);
+  assert.equal(matches[0].score, -1);
+});
+
 test('createRetrieverTool ignores incompatible stored vectors and empty query embeddings', async () => {
   const store = new InMemoryVectorStore();
   store.addDocuments([
