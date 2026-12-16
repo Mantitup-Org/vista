@@ -69,8 +69,72 @@ function serializeRobots(data) {
     }
     return `${lines.join('\n').replace(/\n+$/, '')}\n`;
 }
+function formatVideoYesNo(value) {
+    if (value === undefined)
+        return undefined;
+    if (typeof value === 'boolean')
+        return value ? 'yes' : 'no';
+    return value;
+}
+function serializeSitemapVideo(video) {
+    const fields = [
+        `<video:title>${escapeXml(video.title)}</video:title>`,
+        `<video:thumbnail_loc>${escapeXml(video.thumbnail_loc)}</video:thumbnail_loc>`,
+        `<video:description>${escapeXml(video.description)}</video:description>`,
+    ];
+    if (video.content_loc) {
+        fields.push(`<video:content_loc>${escapeXml(video.content_loc)}</video:content_loc>`);
+    }
+    if (video.player_loc) {
+        fields.push(`<video:player_loc>${escapeXml(video.player_loc)}</video:player_loc>`);
+    }
+    if (typeof video.duration === 'number' && Number.isFinite(video.duration)) {
+        fields.push(`<video:duration>${Math.trunc(video.duration)}</video:duration>`);
+    }
+    const expDate = formatLastModified(video.expiration_date);
+    if (expDate) {
+        fields.push(`<video:expiration_date>${escapeXml(expDate)}</video:expiration_date>`);
+    }
+    if (typeof video.rating === 'number' && Number.isFinite(video.rating)) {
+        fields.push(`<video:rating>${video.rating}</video:rating>`);
+    }
+    if (typeof video.view_count === 'number' && Number.isFinite(video.view_count)) {
+        fields.push(`<video:view_count>${Math.trunc(video.view_count)}</video:view_count>`);
+    }
+    const pubDate = formatLastModified(video.publication_date);
+    if (pubDate) {
+        fields.push(`<video:publication_date>${escapeXml(pubDate)}</video:publication_date>`);
+    }
+    const familyFriendly = formatVideoYesNo(video.family_friendly);
+    if (familyFriendly) {
+        fields.push(`<video:family_friendly>${escapeXml(familyFriendly)}</video:family_friendly>`);
+    }
+    if (video.restriction) {
+        fields.push(`<video:restriction relationship="${escapeXml(video.restriction.relationship)}">${escapeXml(video.restriction.content)}</video:restriction>`);
+    }
+    if (video.platform) {
+        fields.push(`<video:platform relationship="${escapeXml(video.platform.relationship)}">${escapeXml(video.platform.content)}</video:platform>`);
+    }
+    const requiresSub = formatVideoYesNo(video.requires_subscription);
+    if (requiresSub) {
+        fields.push(`<video:requires_subscription>${escapeXml(requiresSub)}</video:requires_subscription>`);
+    }
+    if (video.uploader?.content) {
+        const infoAttr = video.uploader.info ? ` info="${escapeXml(video.uploader.info)}"` : '';
+        fields.push(`<video:uploader${infoAttr}>${escapeXml(video.uploader.content)}</video:uploader>`);
+    }
+    const live = formatVideoYesNo(video.live);
+    if (live) {
+        fields.push(`<video:live>${escapeXml(live)}</video:live>`);
+    }
+    for (const tag of asArray(video.tag)) {
+        fields.push(`<video:tag>${escapeXml(tag)}</video:tag>`);
+    }
+    return `<video:video>${fields.join('')}</video:video>`;
+}
 /** Serialize sitemap entries to XML. */
 function serializeSitemap(entries) {
+    let hasVideos = false;
     const urls = entries
         .map((entry) => {
         const parts = [`<loc>${escapeXml(entry.url)}</loc>`];
@@ -91,10 +155,15 @@ function serializeSitemap(entries) {
         for (const image of entry.images || []) {
             parts.push(`<image:image><image:loc>${escapeXml(image)}</image:loc></image:image>`);
         }
+        for (const video of entry.videos || []) {
+            hasVideos = true;
+            parts.push(serializeSitemapVideo(video));
+        }
         return `<url>${parts.join('')}</url>`;
     })
         .join('');
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls}</urlset>`;
+    const videoNs = hasVideos ? ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"' : '';
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"${videoNs}>${urls}</urlset>`;
 }
 const DEFAULT_CACHE = 'public, max-age=0, s-maxage=3600';
 /** Build a robots.txt Response. */

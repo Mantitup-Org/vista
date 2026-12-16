@@ -22,11 +22,35 @@ export type SitemapEntry = {
         languages?: Record<string, string>;
     };
     images?: string[];
-    videos?: Array<{
-        title: string;
-        thumbnail_loc: string;
-        description: string;
-    }>;
+    videos?: SitemapVideo[];
+};
+export type SitemapVideo = {
+    title: string;
+    thumbnail_loc: string;
+    description: string;
+    content_loc?: string;
+    player_loc?: string;
+    duration?: number;
+    expiration_date?: Date | string;
+    rating?: number;
+    view_count?: number;
+    publication_date?: Date | string;
+    family_friendly?: 'yes' | 'no' | boolean;
+    restriction?: {
+        relationship: 'allow' | 'deny';
+        content: string;
+    };
+    platform?: {
+        relationship: 'allow' | 'deny';
+        content: string;
+    };
+    requires_subscription?: 'yes' | 'no' | boolean;
+    uploader?: {
+        info?: string;
+        content?: string;
+    };
+    live?: 'yes' | 'no' | boolean;
+    tag?: string | string[];
 };
 export type SitemapFile = SitemapEntry[];
 export type ManifestIcon = {

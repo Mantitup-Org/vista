@@ -31,4 +31,57 @@ describe('metadata route helpers', () => {
     assert.equal(sitemap([{ url: 'https://example.com' }]).headers.get('content-type'), 'application/xml; charset=utf-8');
     assert.equal(manifest({ name: 'App' }).headers.get('content-type'), 'application/manifest+json; charset=utf-8');
   });
+
+  it('serializes SitemapEntry.videos with XML escaping while leaving image-only output unchanged (#229)', async () => {
+    const { serializeSitemap, metadataRouteToResponse } = require(routesPath);
+
+    const imageOnlyEntry = {
+      url: 'https://example.org/lesson',
+      images: ['https://example.org/cover.jpg'],
+    };
+    const imageOnlyXml = await metadataRouteToResponse('sitemap', [imageOnlyEntry]).text();
+    assert.equal(
+      imageOnlyXml,
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' +
+        '<url><loc>https://example.org/lesson</loc><image:image><image:loc>https://example.org/cover.jpg</image:loc></image:image></url>' +
+        '</urlset>'
+    );
+
+    const withTwoVideosXml = serializeSitemap([
+      {
+        ...imageOnlyEntry,
+        videos: [
+          {
+            title: 'A & B <Intro>',
+            description: 'Lesson "one" & setup',
+            thumbnail_loc: 'https://example.org/cover.jpg?v=1&s=2',
+            content_loc: 'https://cdn.example.org/lesson-1.mp4',
+            duration: 185,
+            tag: ['vista', 'ssr & xml'],
+          },
+          {
+            title: 'Part 2',
+            description: 'Deep dive',
+            thumbnail_loc: 'https://example.org/cover-2.jpg',
+            player_loc: 'https://player.example.org/embed/2',
+            family_friendly: true,
+          },
+        ],
+      },
+    ]);
+
+    assert.notEqual(withTwoVideosXml, imageOnlyXml);
+    assert.match(withTwoVideosXml, /xmlns:video="http:\/\/www\.google\.com\/schemas\/sitemap-video\/1\.1"/);
+    assert.match(withTwoVideosXml, /<image:image><image:loc>https:\/\/example\.org\/cover\.jpg<\/image:loc><\/image:image>/);
+    assert.equal((withTwoVideosXml.match(/<video:video>/g) || []).length, 2);
+    assert.match(withTwoVideosXml, /<video:title>A &amp; B &lt;Intro&gt;<\/video:title>/);
+    assert.match(withTwoVideosXml, /<video:description>Lesson &quot;one&quot; &amp; setup<\/video:description>/);
+    assert.match(withTwoVideosXml, /<video:thumbnail_loc>https:\/\/example\.org\/cover\.jpg\?v=1&amp;s=2<\/video:thumbnail_loc>/);
+    assert.match(withTwoVideosXml, /<video:content_loc>https:\/\/cdn\.example\.org\/lesson-1\.mp4<\/video:content_loc>/);
+    assert.match(withTwoVideosXml, /<video:duration>185<\/video:duration>/);
+    assert.match(withTwoVideosXml, /<video:tag>ssr &amp; xml<\/video:tag>/);
+    assert.match(withTwoVideosXml, /<video:player_loc>https:\/\/player\.example\.org\/embed\/2<\/video:player_loc>/);
+    assert.match(withTwoVideosXml, /<video:family_friendly>yes<\/video:family_friendly>/);
+  });
 });
