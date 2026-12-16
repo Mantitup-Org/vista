@@ -46,9 +46,10 @@ export class InMemoryVectorStore<TMetadata = any> {
 
   search(queryVector: number[], topK: number = 3): DocumentMatch<TMetadata>[] {
     const scored: DocumentMatch<TMetadata>[] = [];
+    if (queryVector.length === 0) return scored;
 
     for (const doc of this.documents) {
-      if (!doc.vector) continue;
+      if (!doc.vector || doc.vector.length === 0 || doc.vector.length !== queryVector.length) continue;
       const score = cosineSimilarity(queryVector, doc.vector);
       scored.push({
         id: doc.id,

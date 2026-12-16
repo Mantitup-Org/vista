@@ -30,8 +30,10 @@ class InMemoryVectorStore {
     }
     search(queryVector, topK = 3) {
         const scored = [];
+        if (queryVector.length === 0)
+            return scored;
         for (const doc of this.documents) {
-            if (!doc.vector)
+            if (!doc.vector || doc.vector.length === 0 || doc.vector.length !== queryVector.length)
                 continue;
             const score = cosineSimilarity(queryVector, doc.vector);
             scored.push({
