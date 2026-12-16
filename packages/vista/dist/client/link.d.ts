@@ -8,7 +8,7 @@ export interface UrlObject {
     search?: string;
     hash?: string;
 }
-type Url = string | UrlObject;
+type Url = string | UrlObject | URL;
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
     /** Destination URL (string or URL object) */
     href: Url;
@@ -31,10 +31,6 @@ export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>,
     /** Callback fired when navigation starts */
     onNavigate?: () => void;
 }
-/**
- * Normalize href (string or URL object) to a string. Query parameters are always
- * placed before the fragment, even when the base `href` already carries a `#hash`.
- */
 export declare const formatUrl: (url: Url) => string;
 /**
  * Comparable pathname for a link target: same-origin absolute URLs are reduced to
