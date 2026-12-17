@@ -67,4 +67,39 @@ describe('generateMetadataHtml', () => {
     );
     assert.match(html, /<title>Docs \| Vista<\/title>/);
   });
+
+  it('emits openGraph.profile fields for a profile page (#268)', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      openGraph: {
+        type: 'profile',
+        profile: {
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          username: 'ada',
+          gender: 'female',
+        },
+      },
+    });
+    assert.match(html, /<meta property="og:type" content="profile"\/>/);
+    assert.match(html, /<meta property="profile:first_name" content="Ada"\/>/);
+    assert.match(html, /<meta property="profile:last_name" content="Lovelace"\/>/);
+    assert.match(html, /<meta property="profile:username" content="ada"\/>/);
+    assert.match(html, /<meta property="profile:gender" content="female"\/>/);
+  });
+
+  it('omits unset openGraph.profile fields and escapes values (#268)', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      openGraph: { type: 'profile', profile: { username: 'a&b<c>' } },
+    });
+    assert.match(html, /<meta property="profile:username" content="a&amp;b&lt;c&gt;"\/>/);
+    assert.doesNotMatch(html, /profile:first_name|profile:last_name|profile:gender/);
+
+    // Non-profile pages never emit profile tags even if a stray object is present.
+    const websiteHtml = generateMetadataHtml({
+      openGraph: { type: 'website', profile: { username: 'ada' } },
+    });
+    assert.doesNotMatch(websiteHtml, /profile:username/);
+  });
 });
