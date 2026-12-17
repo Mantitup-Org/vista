@@ -230,6 +230,27 @@ function generateOpenGraphMeta(og, base) {
             });
         }
     }
+    if ('book' in og && og.book) {
+        const book = og.book;
+        if (book.isbn) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "book:isbn", content: book.isbn }, "og:book:isbn"));
+        }
+        if (book.authors) {
+            const authors = Array.isArray(book.authors) ? book.authors : [book.authors];
+            authors.forEach((author, index) => {
+                elements.push((0, jsx_runtime_1.jsx)("meta", { property: "book:author", content: resolveUrl(author, base) || '' }, `og:book:author:${index}`));
+            });
+        }
+        if (book.releaseDate) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "book:release_date", content: book.releaseDate }, "og:book:release_date"));
+        }
+        if (book.tags) {
+            const tags = Array.isArray(book.tags) ? book.tags : [book.tags];
+            tags.forEach((tag, index) => {
+                elements.push((0, jsx_runtime_1.jsx)("meta", { property: "book:tag", content: tag }, `og:book:tag:${index}`));
+            });
+        }
+    }
     return elements;
 }
 function generateTwitterMeta(twitter, base) {

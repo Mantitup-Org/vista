@@ -334,6 +334,36 @@ function generateOpenGraphMeta(
     }
   }
 
+  if ('book' in og && og.book) {
+    const book = og.book;
+    if (book.isbn) {
+      elements.push(<meta key="og:book:isbn" property="book:isbn" content={book.isbn} />);
+    }
+    if (book.authors) {
+      const authors = Array.isArray(book.authors) ? book.authors : [book.authors];
+      authors.forEach((author, index) => {
+        elements.push(
+          <meta
+            key={`og:book:author:${index}`}
+            property="book:author"
+            content={resolveUrl(author, base) || ''}
+          />
+        );
+      });
+    }
+    if (book.releaseDate) {
+      elements.push(
+        <meta key="og:book:release_date" property="book:release_date" content={book.releaseDate} />
+      );
+    }
+    if (book.tags) {
+      const tags = Array.isArray(book.tags) ? book.tags : [book.tags];
+      tags.forEach((tag, index) => {
+        elements.push(<meta key={`og:book:tag:${index}`} property="book:tag" content={tag} />);
+      });
+    }
+  }
+
   return elements;
 }
 
