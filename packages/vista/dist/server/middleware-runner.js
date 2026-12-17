@@ -438,6 +438,7 @@ async function runMiddleware(req, cwd, isDev = false) {
         }
         const currentItem = activeChain[index];
         let nextCalled = false;
+        let nextResponsePromise;
         let nextRequestObj = requestObj;
         const nextFn = async (options) => {
             nextCalled = true;
@@ -450,7 +451,8 @@ async function runMiddleware(req, cwd, isDev = false) {
                 });
                 nextRequestObj = cloneRequestWithHeaders(requestObj, headerRecord);
             }
-            return dispatch(index + 1, nextRequestObj);
+            nextResponsePromise = dispatch(index + 1, nextRequestObj);
+            return nextResponsePromise;
         };
         const context = {
             request: requestObj,
@@ -471,14 +473,10 @@ async function runMiddleware(req, cwd, isDev = false) {
             if (output instanceof Response) {
                 return output;
             }
-            // If next() was explicitly called and returned nothing, propagate standard continuation
-            if (nextCalled) {
-                return new Response(null, {
-                    status: 200,
-                    headers: {
-                        'x-middleware-next': '1',
-                    },
-                });
+            // If next() was explicitly called and returned nothing, preserve the downstream response
+            // (short-circuit, redirect, rewrite, headers, or terminal next) instead of discarding it.
+            if (nextCalled && nextResponsePromise) {
+                return await nextResponsePromise;
             }
             // If middleware returned void without calling next(), continue to next in chain
             return dispatch(index + 1, requestObj);
