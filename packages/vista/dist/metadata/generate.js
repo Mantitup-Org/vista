@@ -230,6 +230,21 @@ function generateOpenGraphMeta(og, base) {
             });
         }
     }
+    if (og.type === 'profile' && og.profile) {
+        const profile = og.profile;
+        if (profile.firstName) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "profile:first_name", content: profile.firstName }, "profile:first_name"));
+        }
+        if (profile.lastName) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "profile:last_name", content: profile.lastName }, "profile:last_name"));
+        }
+        if (profile.username) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "profile:username", content: profile.username }, "profile:username"));
+        }
+        if (profile.gender) {
+            elements.push((0, jsx_runtime_1.jsx)("meta", { property: "profile:gender", content: profile.gender }, "profile:gender"));
+        }
+    }
     return elements;
 }
 function generateTwitterMeta(twitter, base) {

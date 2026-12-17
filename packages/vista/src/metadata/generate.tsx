@@ -334,6 +334,38 @@ function generateOpenGraphMeta(
     }
   }
 
+  if (og.type === 'profile' && og.profile) {
+    const profile = og.profile;
+    if (profile.firstName) {
+      elements.push(
+        <meta
+          key="profile:first_name"
+          property="profile:first_name"
+          content={profile.firstName}
+        />
+      );
+    }
+    if (profile.lastName) {
+      elements.push(
+        <meta
+          key="profile:last_name"
+          property="profile:last_name"
+          content={profile.lastName}
+        />
+      );
+    }
+    if (profile.username) {
+      elements.push(
+        <meta key="profile:username" property="profile:username" content={profile.username} />
+      );
+    }
+    if (profile.gender) {
+      elements.push(
+        <meta key="profile:gender" property="profile:gender" content={profile.gender} />
+      );
+    }
+  }
+
   return elements;
 }
 
