@@ -592,6 +592,7 @@ export async function runMiddleware(
 
     const currentItem = activeChain[index];
     let nextCalled = false;
+    let nextResponsePromise: Promise<Response> | undefined;
     let nextRequestObj = requestObj;
 
     const nextFn: NextFunction = async (options) => {
@@ -605,7 +606,8 @@ export async function runMiddleware(
         });
         nextRequestObj = cloneRequestWithHeaders(requestObj, headerRecord);
       }
-      return dispatch(index + 1, nextRequestObj);
+      nextResponsePromise = dispatch(index + 1, nextRequestObj);
+      return nextResponsePromise;
     };
 
     const context: VistaMiddlewareContext = {
@@ -630,14 +632,10 @@ export async function runMiddleware(
         return output;
       }
 
-      // If next() was explicitly called and returned nothing, propagate standard continuation
-      if (nextCalled) {
-        return new Response(null, {
-          status: 200,
-          headers: {
-            'x-middleware-next': '1',
-          },
-        });
+      // If next() was explicitly called and returned nothing, preserve the downstream response
+      // (short-circuit, redirect, rewrite, headers, or terminal next) instead of discarding it.
+      if (nextCalled && nextResponsePromise) {
+        return await nextResponsePromise;
       }
 
       // If middleware returned void without calling next(), continue to next in chain
