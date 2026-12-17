@@ -68,3 +68,48 @@ describe('generateMetadataHtml', () => {
     assert.match(html, /<title>Docs \| Vista<\/title>/);
   });
 });
+
+describe('openGraph book properties (#275)', () => {
+  it('emits book:isbn, book:author, book:release_date and one book:tag per tag', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      openGraph: {
+        type: 'book',
+        book: {
+          isbn: '9780140328721',
+          authors: '/author',
+          releaseDate: '2025-01-02',
+          tags: ['fiction', 'paperback'],
+        },
+      },
+      metadataBase: 'https://example.com',
+    });
+    assert.match(html, /property="og:type" content="book"/);
+    assert.match(html, /property="book:isbn" content="9780140328721"/);
+    assert.match(html, /property="book:author" content="https:\/\/example.com\/author"/);
+    assert.match(html, /property="book:release_date" content="2025-01-02"/);
+    assert.match(html, /property="book:tag" content="fiction"/);
+    assert.match(html, /property="book:tag" content="paperback"/);
+  });
+
+  it('keeps absolute author URLs and emits every author', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      openGraph: {
+        type: 'book',
+        book: { authors: ['https://a.example.com/one', '/two'] },
+      },
+      metadataBase: 'https://example.com',
+    });
+    assert.match(html, /property="book:author" content="https:\/\/a.example.com\/one"/);
+    assert.match(html, /property="book:author" content="https:\/\/example.com\/two"/);
+    assert.equal((html.match(/property="book:author"/g) || []).length, 2);
+  });
+
+  it('emits no book properties when the book object is empty', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({ openGraph: { type: 'book', book: {} } });
+    assert.match(html, /property="og:type" content="book"/);
+    assert.doesNotMatch(html, /property="book:/);
+  });
+});
