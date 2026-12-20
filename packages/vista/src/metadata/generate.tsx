@@ -267,6 +267,15 @@ function generateOpenGraphMeta(
             content={resolveUrl(image.url, base) || ''}
           />
         );
+        if (image.secureUrl) {
+          elements.push(
+            <meta
+              key={`og:image:secure_url:${index}`}
+              property="og:image:secure_url"
+              content={resolveUrl(image.secureUrl, base) || ''}
+            />
+          );
+        }
         if (image.width) {
           elements.push(
             <meta
