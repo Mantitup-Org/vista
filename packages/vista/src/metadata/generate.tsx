@@ -380,6 +380,43 @@ function generateTwitterMeta(
     });
   }
 
+  if (twitter.card === 'app' && twitter.app) {
+    const platforms = ['iphone', 'ipad', 'googleplay'] as const;
+    for (const platform of platforms) {
+      const appId = twitter.app.id?.[platform];
+      const appUrl = twitter.app.url?.[platform];
+      if (appId === undefined && appUrl === undefined) continue;
+
+      if (twitter.app.name) {
+        elements.push(
+          <meta
+            key={`twitter:app:name:${platform}`}
+            name={`twitter:app:name:${platform}`}
+            content={twitter.app.name}
+          />
+        );
+      }
+      if (appId !== undefined) {
+        elements.push(
+          <meta
+            key={`twitter:app:id:${platform}`}
+            name={`twitter:app:id:${platform}`}
+            content={String(appId)}
+          />
+        );
+      }
+      if (appUrl !== undefined) {
+        elements.push(
+          <meta
+            key={`twitter:app:url:${platform}`}
+            name={`twitter:app:url:${platform}`}
+            content={resolveUrl(appUrl, base) || appUrl.toString()}
+          />
+        );
+      }
+    }
+  }
+
   return elements;
 }
 
