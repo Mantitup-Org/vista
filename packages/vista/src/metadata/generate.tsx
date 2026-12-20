@@ -319,6 +319,27 @@ function generateOpenGraphMeta(
         />
       );
     }
+    if (article.expirationTime) {
+      elements.push(
+        <meta
+          key="og:article:expiration_time"
+          property="article:expiration_time"
+          content={article.expirationTime}
+        />
+      );
+    }
+    if (article.authors) {
+      const authors = Array.isArray(article.authors) ? article.authors : [article.authors];
+      authors.forEach((author, index) => {
+        elements.push(
+          <meta
+            key={`og:article:author:${index}`}
+            property="article:author"
+            content={resolveUrl(author, base) || author.toString()}
+          />
+        );
+      });
+    }
     if (article.section) {
       elements.push(
         <meta key="og:article:section" property="article:section" content={article.section} />
