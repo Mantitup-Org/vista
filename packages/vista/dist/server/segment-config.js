@@ -58,10 +58,79 @@ function stripCommentsAndWhitespace(source) {
 function normalizeSource(source) {
     return stripCommentsAndWhitespace(source);
 }
+/**
+ * Removes comments from a source file while preserving everything else,
+ * including newlines and line positions, and leaving string literals intact.
+ *
+ * This is deliberately character-by-character rather than regex-based: a naive
+ * comment stripper would happily eat the `//` inside `'https://example.com'`
+ * (see #277), and dropping lines entirely would shift the text so that
+ * line-anchored `export` detection matches the wrong statement.
+ *
+ * - `'...'`, `"..."` and `` `...` `` are copied verbatim (backslash escapes honoured).
+ * - `// ...` is dropped, but the terminating newline is kept.
+ * - `/* ... *\/` has each non-newline character replaced by a space, so tokens
+ *   on either side cannot merge and newlines/column positions survive.
+ * - An unterminated `/*` is stripped to end of file.
+ */
+function stripCommentsPreservingStrings(source) {
+    let out = '';
+    let index = 0;
+    const length = source.length;
+    while (index < length) {
+        const char = source[index];
+        const next = index + 1 < length ? source[index + 1] : '';
+        if (char === '/' && next === '/') {
+            index += 2;
+            while (index < length && source[index] !== '\n') {
+                index += 1;
+            }
+            // Leave the newline itself for the next iteration to copy.
+            continue;
+        }
+        if (char === '/' && next === '*') {
+            index += 2;
+            while (index < length) {
+                if (source[index] === '*' && source[index + 1] === '/') {
+                    index += 2;
+                    break;
+                }
+                // Preserve newlines so line structure (and `^` anchoring) survives.
+                out += source[index] === '\n' ? '\n' : ' ';
+                index += 1;
+            }
+            continue;
+        }
+        if (char === "'" || char === '"' || char === '`') {
+            const quote = char;
+            out += char;
+            index += 1;
+            while (index < length) {
+                const inner = source[index];
+                if (inner === '\\' && index + 1 < length) {
+                    out += inner + source[index + 1];
+                    index += 2;
+                    continue;
+                }
+                out += inner;
+                index += 1;
+                if (inner === quote) {
+                    break;
+                }
+            }
+            continue;
+        }
+        out += char;
+        index += 1;
+    }
+    return out;
+}
 function extractRawExportValue(source, exportName) {
-    const normalizedSource = normalizeSource(source);
-    const exportPattern = new RegExp(`export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`, 'm');
-    const match = normalizedSource.match(exportPattern);
+    // Strip comments but keep strings and line structure: a commented-out
+    // `// export const revalidate = 3600;` must never win over the active export.
+    const strippedSource = stripCommentsPreservingStrings(source);
+    const exportPattern = new RegExp(`^\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`, 'm');
+    const match = strippedSource.match(exportPattern);
     return match?.[1]?.trim() ?? null;
 }
 function extractQuotedStrings(rawValue) {
