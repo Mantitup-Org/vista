@@ -92,6 +92,7 @@ export function createLocalFont(options: LocalFontOptions): FontResult {
     weight = '400',
     style = 'normal',
     display = 'swap',
+    preload = true,
     fallback = ['system-ui', 'sans-serif'],
     variable,
     declarations = [],
@@ -108,9 +109,13 @@ export function createLocalFont(options: LocalFontOptions): FontResult {
   const variableName = variable || `--font-local-${hashName(familyName)}`;
   const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;
 
-  // Preload URLs (woff2 first, or first source)
-  const preloadUrls = sources.filter((s) => s.path.endsWith('.woff2')).map((s) => s.path);
-  if (preloadUrls.length === 0 && sources.length > 0) {
+  // Preload URLs (woff2 first, or first source).  An explicit opt-out
+  // (`preload: false`) disables the preload list entirely — the @font-face
+  // CSS below is emitted regardless so the font still loads on demand.
+  const preloadUrls = preload
+    ? sources.filter((s) => s.path.endsWith('.woff2')).map((s) => s.path)
+    : [];
+  if (preload && preloadUrls.length === 0 && sources.length > 0) {
     preloadUrls.push(sources[0].path);
   }
 
