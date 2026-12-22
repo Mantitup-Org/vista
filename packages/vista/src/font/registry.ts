@@ -11,6 +11,48 @@
 
 import type { FontRegistryEntry } from './types';
 
+// ─── Helpers ───────────────────────────────────────────────────────────────
+
+/**
+ * Extract the (lowercase) file extension from a font URL or path.
+ *
+ * The `?query` and `#fragment` are stripped first so versioned asset URLs
+ * such as `/fonts/Brand.ttf?v=7` or `/fonts/Brand.WOFF2#regular` report the
+ * real extension (`ttf` / `woff2`).  Returns `''` when the basename has no
+ * extension (e.g. `/fonts/noext`) — never the whole path.
+ */
+export function getFontExtension(url: string): string {
+  const path = url.split(/[?#]/, 1)[0];
+  const basename = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  const dot = basename.lastIndexOf('.');
+  if (dot <= 0) return '';
+  return basename.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * Derive the `type` attribute for a `<link rel="preload" as="font">` tag.
+ */
+export function getFontMimeType(url: string): string {
+  switch (getFontExtension(url)) {
+    case 'woff2':
+      return 'font/woff2';
+    case 'woff':
+      return 'font/woff';
+    case 'ttf':
+    case 'truetype':
+      return 'font/ttf';
+    case 'otf':
+    case 'opentype':
+      return 'font/otf';
+    case 'eot':
+      return 'application/vnd.ms-fontobject';
+    case 'svg':
+      return 'image/svg+xml';
+    default:
+      return 'font/woff2';
+  }
+}
+
 // ─── Global Registry ───────────────────────────────────────────────────────
 
 const _registry: FontRegistryEntry[] = [];
@@ -69,15 +111,7 @@ export function getFontLinkHTML(): string {
     // Preload local font files
     if (entry.preloadUrls) {
       for (const url of entry.preloadUrls) {
-        const ext = url.split('.').pop() || 'woff2';
-        const type =
-          ext === 'woff2'
-            ? 'font/woff2'
-            : ext === 'woff'
-              ? 'font/woff'
-              : ext === 'ttf'
-                ? 'font/ttf'
-                : 'font/woff2';
+        const type = getFontMimeType(url);
         tags.push(`<link rel="preload" href="${url}" as="font" type="${type}" crossorigin />`);
       }
     }

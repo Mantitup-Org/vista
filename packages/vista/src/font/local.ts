@@ -27,7 +27,7 @@
  */
 
 import type { LocalFontOptions, FontResult, FontSource, FontRegistryEntry } from './types';
-import { registerFont } from './registry';
+import { registerFont, getFontExtension } from './registry';
 import { LOCAL_FONT_PREFIX } from '../constants';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -44,10 +44,10 @@ function hashName(name: string): string {
 }
 
 /**
- * Detect font format from file extension.
+ * Detect font format from file extension (query/hash stripped, case-insensitive).
  */
 function detectFormat(filePath: string): string {
-  const ext = filePath.split('.').pop()?.toLowerCase() || '';
+  const ext = getFontExtension(filePath);
   switch (ext) {
     case 'woff2':
       return 'woff2';
@@ -109,7 +109,9 @@ export function createLocalFont(options: LocalFontOptions): FontResult {
   const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;
 
   // Preload URLs (woff2 first, or first source)
-  const preloadUrls = sources.filter((s) => s.path.endsWith('.woff2')).map((s) => s.path);
+  const preloadUrls = sources
+    .filter((s) => getFontExtension(s.path) === 'woff2')
+    .map((s) => s.path);
   if (preloadUrls.length === 0 && sources.length > 0) {
     preloadUrls.push(sources[0].path);
   }

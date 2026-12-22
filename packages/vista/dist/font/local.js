@@ -41,10 +41,10 @@ function hashName(name) {
     return Math.abs(h).toString(36);
 }
 /**
- * Detect font format from file extension.
+ * Detect font format from file extension (query/hash stripped, case-insensitive).
  */
 function detectFormat(filePath) {
-    const ext = filePath.split('.').pop()?.toLowerCase() || '';
+    const ext = (0, registry_1.getFontExtension)(filePath);
     switch (ext) {
         case 'woff2':
             return 'woff2';
@@ -91,7 +91,9 @@ function createLocalFont(options) {
     const variableName = variable || `--font-local-${hashName(familyName)}`;
     const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;
     // Preload URLs (woff2 first, or first source)
-    const preloadUrls = sources.filter((s) => s.path.endsWith('.woff2')).map((s) => s.path);
+    const preloadUrls = sources
+        .filter((s) => (0, registry_1.getFontExtension)(s.path) === 'woff2')
+        .map((s) => s.path);
     if (preloadUrls.length === 0 && sources.length > 0) {
         preloadUrls.push(sources[0].path);
     }
