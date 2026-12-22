@@ -26,6 +26,40 @@ const wrapperStyle = {
     position: 'relative',
     overflow: 'hidden',
 };
+/**
+ * Box-level style properties describe the *outer* element. When the blur wrapper
+ * adopts them (responsive `width: '100%'`), the inner <img> must not repeat them,
+ * or margins/max-widths are applied twice and an explicit `width` fights the
+ * wrapper. Everything else (objectFit, borderRadius, filter, …) stays on the image.
+ */
+const OUTER_STYLE_PROPERTIES = [
+    'display',
+    'width',
+    'height',
+    'maxWidth',
+    'minWidth',
+    'maxHeight',
+    'minHeight',
+    'aspectRatio',
+    'margin',
+    'marginTop',
+    'marginRight',
+    'marginBottom',
+    'marginLeft',
+];
+function splitOuterStyle(style) {
+    const outer = {};
+    const inner = {};
+    for (const [key, value] of Object.entries(style || {})) {
+        if (value !== undefined && OUTER_STYLE_PROPERTIES.includes(key)) {
+            outer[key] = value;
+        }
+        else {
+            inner[key] = value;
+        }
+    }
+    return { outer: outer, inner: inner };
+}
 exports.Image = (0, react_1.forwardRef)((props, ref) => {
     const { placeholder, blurDataURL, fill, onLoadingComplete, onError, priority, ...restProps } = props;
     const [isLoaded, setIsLoaded] = (0, react_1.useState)(false);
@@ -70,9 +104,70 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
     // Determine if we should show blur placeholder
     const showBlur = placeholder === 'blur' && blurDataURL && !isLoaded;
     const needsWrapper = showBlur;
+    // Only move outer box styles to the wrapper when the wrapper is actually rendered
+    // (`showBlur`) and sizing is responsive; otherwise leave the <img> style untouched.
+    const responsiveSizing = showBlur && !fill && (imgProps.style?.width !== undefined || imgProps.style?.height !== undefined);
+    // Box properties the wrapper adopts, so the inner <img> does not repeat them.
+    const { outer: outerStyle, inner: innerStyle } = splitOuterStyle(imgProps.style);
+    // Wrapper box: responsive values win; unset axis falls back to 'auto' so aspectRatio drives sizing.
+    // Fixed-size blur images keep intrinsic pixel fallbacks and leave outer box properties on the <img>.
+    const sizingStyle = {
+        display: imgProps.style?.display || 'inline-block',
+        width: responsiveSizing
+            ? (outerStyle.width ?? 'auto')
+            : (imgProps.style?.width ?? imgProps.width),
+        height: responsiveSizing
+            ? (outerStyle.height ?? 'auto')
+            : (imgProps.style?.height ?? imgProps.height),
+    };
+    if (responsiveSizing) {
+        if (outerStyle.maxWidth !== undefined)
+            sizingStyle.maxWidth = outerStyle.maxWidth;
+        if (outerStyle.minWidth !== undefined)
+            sizingStyle.minWidth = outerStyle.minWidth;
+        if (outerStyle.maxHeight !== undefined)
+            sizingStyle.maxHeight = outerStyle.maxHeight;
+        if (outerStyle.minHeight !== undefined)
+            sizingStyle.minHeight = outerStyle.minHeight;
+        if (outerStyle.margin !== undefined)
+            sizingStyle.margin = outerStyle.margin;
+        if (outerStyle.marginTop !== undefined)
+            sizingStyle.marginTop = outerStyle.marginTop;
+        if (outerStyle.marginRight !== undefined)
+            sizingStyle.marginRight = outerStyle.marginRight;
+        if (outerStyle.marginBottom !== undefined)
+            sizingStyle.marginBottom = outerStyle.marginBottom;
+        if (outerStyle.marginLeft !== undefined)
+            sizingStyle.marginLeft = outerStyle.marginLeft;
+        if (outerStyle.aspectRatio !== undefined) {
+            sizingStyle.aspectRatio = outerStyle.aspectRatio;
+        }
+        else if (typeof imgProps.width === 'number' &&
+            Number.isFinite(imgProps.width) &&
+            imgProps.width > 0 &&
+            typeof imgProps.height === 'number' &&
+            Number.isFinite(imgProps.height) &&
+            imgProps.height > 0) {
+            // `width: 100%; height: auto` then resolves to the exact intrinsic box before
+            // load: zero overflow and zero layout shift, matching the loaded image.
+            sizingStyle.aspectRatio = `${imgProps.width} / ${imgProps.height}`;
+        }
+    }
     // Render image element
     const imageElement = ((0, jsx_runtime_1.jsx)("img", { ...imgProps, ref: setRefs, onLoad: handleLoad, onError: handleError, style: {
-            ...imgProps.style,
+            ...(responsiveSizing
+                ? {
+                    // The wrapper owns the box (and margins) now; the image just fills it.
+                    ...innerStyle,
+                    width: '100%',
+                    height: imgProps.style?.height !== undefined &&
+                        imgProps.style.height !== 'auto'
+                        ? '100%'
+                        : 'auto',
+                    maxWidth: '100%',
+                    display: 'block',
+                }
+                : imgProps.style),
             ...(showBlur ? {
                 opacity: isLoaded ? 1 : 0,
                 transition: 'opacity 0.5s ease-in-out'
@@ -91,9 +186,7 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
                 }
                 : {
                     ...wrapperStyle,
-                    display: imgProps.style?.display || 'inline-block',
-                    width: imgProps.width,
-                    height: imgProps.height,
+                    ...sizingStyle,
                 }, children: [(0, jsx_runtime_1.jsx)("span", { style: {
                         ...blurStyle,
                         backgroundImage: `url("${blurDataURL}")`,
