@@ -426,7 +426,9 @@ test(
   'full quota: light -> dark does not throw and media change does not clobber dark',
   withBrowserEnv(async (t, doc) => {
     const env = createWindow();
-    const storage = createMemoryStorage({ [THEME_KEY]: 'light' });
+    // Seed stale 'system' on disk: the old localStorage-reading media handler
+    // would revert an in-memory 'dark' selection back to 'system' on media change.
+    const storage = createMemoryStorage({ [THEME_KEY]: 'system' });
     storage.setItem = () => {
       throw new DOMException('quota', 'QuotaExceededError');
     };
@@ -439,8 +441,8 @@ test(
     });
 
     const { harness, captured } = mountResult;
-    assert.equal(captured.value.theme, 'light');
-    assert.equal(doc.documentElement.dataset.theme, 'light');
+    assert.equal(captured.value.theme, 'system');
+    assert.equal(doc.documentElement.dataset.theme, 'system');
 
     assert.doesNotThrow(() => captured.value.setTheme('dark'));
     harness.flush();
@@ -449,22 +451,23 @@ test(
     assert.equal(captured.value.theme, 'dark');
     assert.equal(doc.documentElement.dataset.theme, 'dark');
     assert.equal(doc.documentElement.style.colorScheme, 'dark');
-    // Nothing was persisted (quota full) - storage still holds the stale value.
-    assert.equal(storage._map.get(THEME_KEY), 'light');
+    assert.ok(doc.documentElement.classList.contains('dark'));
+    // Nothing was persisted (quota full) - storage still holds the stale 'system'.
+    assert.equal(storage._map.get(THEME_KEY), 'system');
 
-    // Regression: the old media handler re-read localStorage, saw the stale
-    // 'light' (not 'system'), and left the UI in an inconsistent state; with a
-    // stale 'system' on disk it would revert an in-memory 'dark' selection.
-    // The in-memory theme must win.
+    // Regression: firing matchMedia 'change' must consult themeRef ('dark'),
+    // never the stale 'system' value still sitting in localStorage.
     assert.doesNotThrow(() => env.fireMediaChange(true));
     assert.equal(
       doc.documentElement.dataset.theme,
       'dark',
       'media change must not clobber the in-memory dark selection'
     );
+    assert.ok(doc.documentElement.classList.contains('dark'));
 
     assert.doesNotThrow(() => env.fireMediaChange(false));
     assert.equal(doc.documentElement.dataset.theme, 'dark');
+    assert.ok(doc.documentElement.classList.contains('dark'));
 
     harness.unmount();
     harness.restore();
@@ -490,8 +493,10 @@ test(
     const { harness, captured } = mountThemeProvider({ defaultTheme: 'system' });
     assert.equal(captured.value.theme, 'system');
 
-    // getSystemTheme() defaults to 'dark' when matchMedia reports no preference.
+    // mediaState.matches starts false, so getSystemTheme() resolves to 'light'
+    // on mount until matchMedia flips to dark.
     assert.equal(doc.documentElement.dataset.theme, 'system');
+    assert.ok(doc.documentElement.classList.contains('light'));
 
     assert.doesNotThrow(
       () => env.fireMediaChange(true),
@@ -499,6 +504,7 @@ test(
     );
     assert.equal(doc.documentElement.dataset.theme, 'system');
     assert.equal(doc.documentElement.style.colorScheme, 'dark');
+    assert.ok(doc.documentElement.classList.contains('dark'));
 
     assert.doesNotThrow(() => env.fireMediaChange(false));
     assert.equal(doc.documentElement.dataset.theme, 'system');
