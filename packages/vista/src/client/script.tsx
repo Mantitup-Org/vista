@@ -78,16 +78,42 @@ export default function Script({
     ...rest
 }: ScriptProps) {
     const scriptId = id || src;
+    const isInline = !src && !!dangerouslySetInnerHTML;
 
     React.useEffect(() => {
+        // Invoke the matching callback for an already-loaded script without
+        // appending a duplicate tag. Inline scripts notify via onReady,
+        // external scripts via onLoad.
+        const notifyLoaded = () => {
+            if (isInline) {
+                onReady?.();
+            } else {
+                onLoad?.();
+            }
+        };
+
         // Skip if already loaded
         if (scriptId && loadedScripts.has(scriptId)) {
-            onLoad?.();
+            notifyLoaded();
             return;
         }
 
+        let idleHandle: any;
+        let timeoutHandle: any;
+
         const loadScript = () => {
+            // Re-check: a queued lazyOnload/idle callback may run after another
+            // instance already appended (and registered) this script id.
+            if (scriptId && loadedScripts.has(scriptId)) {
+                notifyLoaded();
+                return;
+            }
+
             const script = document.createElement('script');
+
+            if (id) {
+                script.id = id;
+            }
 
             if (src) {
                 script.src = src;
@@ -114,7 +140,10 @@ export default function Script({
 
             document.body.appendChild(script);
 
-            if (dangerouslySetInnerHTML) {
+            if (dangerouslySetInnerHTML && !src) {
+                // Mark inline scripts as loaded so a keyed remount with the same
+                // id does not execute the inline body a second time.
+                if (scriptId) loadedScripts.add(scriptId);
                 onReady?.();
             }
         };
@@ -133,9 +162,9 @@ export default function Script({
             case 'lazyOnload':
                 // Load during idle time
                 if ('requestIdleCallback' in window) {
-                    (window as any).requestIdleCallback(loadScript);
+                    idleHandle = (window as any).requestIdleCallback(loadScript);
                 } else {
-                    setTimeout(loadScript, 200);
+                    timeoutHandle = setTimeout(loadScript, 200);
                 }
                 break;
 
@@ -145,6 +174,19 @@ export default function Script({
                 loadScript();
                 break;
         }
+
+        return () => {
+            // Cancel a pending lazy load so an unmounted script never fires stale.
+            if (idleHandle !== undefined) {
+                const cancelIdle = (window as any).cancelIdleCallback;
+                if (typeof cancelIdle === 'function') {
+                    cancelIdle(idleHandle);
+                }
+            }
+            if (timeoutHandle !== undefined) {
+                clearTimeout(timeoutHandle);
+            }
+        };
     }, [src, strategy, scriptId]);
 
     // beforeInteractive scripts are rendered in SSR

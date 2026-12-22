@@ -50,14 +50,37 @@ const loadedScripts = new Set();
  */
 function Script({ src, dangerouslySetInnerHTML, strategy = 'afterInteractive', onLoad, onError, onReady, id, ...rest }) {
     const scriptId = id || src;
+    const isInline = !src && !!dangerouslySetInnerHTML;
     React.useEffect(() => {
+        // Invoke the matching callback for an already-loaded script without
+        // appending a duplicate tag. Inline scripts notify via onReady,
+        // external scripts via onLoad.
+        const notifyLoaded = () => {
+            if (isInline) {
+                onReady?.();
+            }
+            else {
+                onLoad?.();
+            }
+        };
         // Skip if already loaded
         if (scriptId && loadedScripts.has(scriptId)) {
-            onLoad?.();
+            notifyLoaded();
             return;
         }
+        let idleHandle;
+        let timeoutHandle;
         const loadScript = () => {
+            // Re-check: a queued lazyOnload/idle callback may run after another
+            // instance already appended (and registered) this script id.
+            if (scriptId && loadedScripts.has(scriptId)) {
+                notifyLoaded();
+                return;
+            }
             const script = document.createElement('script');
+            if (id) {
+                script.id = id;
+            }
             if (src) {
                 script.src = src;
                 script.async = true;
@@ -80,7 +103,11 @@ function Script({ src, dangerouslySetInnerHTML, strategy = 'afterInteractive', o
                 }
             });
             document.body.appendChild(script);
-            if (dangerouslySetInnerHTML) {
+            if (dangerouslySetInnerHTML && !src) {
+                // Mark inline scripts as loaded so a keyed remount with the same
+                // id does not execute the inline body a second time.
+                if (scriptId)
+                    loadedScripts.add(scriptId);
                 onReady?.();
             }
         };
@@ -97,10 +124,10 @@ function Script({ src, dangerouslySetInnerHTML, strategy = 'afterInteractive', o
             case 'lazyOnload':
                 // Load during idle time
                 if ('requestIdleCallback' in window) {
-                    window.requestIdleCallback(loadScript);
+                    idleHandle = window.requestIdleCallback(loadScript);
                 }
                 else {
-                    setTimeout(loadScript, 200);
+                    timeoutHandle = setTimeout(loadScript, 200);
                 }
                 break;
             case 'worker':
@@ -109,6 +136,18 @@ function Script({ src, dangerouslySetInnerHTML, strategy = 'afterInteractive', o
                 loadScript();
                 break;
         }
+        return () => {
+            // Cancel a pending lazy load so an unmounted script never fires stale.
+            if (idleHandle !== undefined) {
+                const cancelIdle = window.cancelIdleCallback;
+                if (typeof cancelIdle === 'function') {
+                    cancelIdle(idleHandle);
+                }
+            }
+            if (timeoutHandle !== undefined) {
+                clearTimeout(timeoutHandle);
+            }
+        };
     }, [src, strategy, scriptId]);
     // beforeInteractive scripts are rendered in SSR
     if (strategy === 'beforeInteractive' && src) {
