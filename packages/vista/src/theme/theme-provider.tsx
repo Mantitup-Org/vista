@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -34,8 +35,27 @@ function sanitizeTheme(value: string | null | undefined, fallback: ThemeMode): T
   return fallback;
 }
 
+function readStoredTheme(fallback: ThemeMode): ThemeMode {
+  try {
+    return sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredTheme(theme: ThemeMode): void {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined') {
+    return 'dark';
+  }
+  if (typeof window.matchMedia !== 'function') {
     return 'dark';
   }
   return window.matchMedia(MEDIA_QUERY).matches ? 'dark' : 'light';
@@ -70,9 +90,11 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [theme, setThemeState] = useState<ThemeMode>(defaultTheme);
   const [mounted, setMounted] = useState(false);
+  const themeRef = useRef<ThemeMode>(theme);
+  themeRef.current = theme;
 
   useEffect(() => {
-    const nextTheme = sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), defaultTheme);
+    const nextTheme = readStoredTheme(defaultTheme);
     setThemeState(nextTheme);
     applyTheme(nextTheme);
     setMounted(true);
@@ -80,18 +102,17 @@ export function ThemeProvider({
 
   useEffect(() => {
     if (!mounted) return;
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    writeStoredTheme(theme);
     applyTheme(theme);
   }, [mounted, theme]);
 
   useEffect(() => {
     if (!mounted) return;
 
-    const media = window.matchMedia(MEDIA_QUERY);
+    let media: MediaQueryList | undefined;
 
     const handleMediaChange = () => {
-      const currentTheme = sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), defaultTheme);
-      if (currentTheme === 'system') {
+      if (themeRef.current === 'system') {
         applyTheme('system');
       }
     };
@@ -103,19 +124,24 @@ export function ThemeProvider({
       applyTheme(nextTheme);
     };
 
-    if (typeof media.addEventListener === 'function') {
-      media.addEventListener('change', handleMediaChange);
-    } else {
-      media.addListener(handleMediaChange);
+    if (typeof window.matchMedia === 'function') {
+      media = window.matchMedia(MEDIA_QUERY);
+      if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', handleMediaChange);
+      } else {
+        media.addListener(handleMediaChange);
+      }
     }
 
     window.addEventListener('storage', handleStorage);
 
     return () => {
-      if (typeof media.removeEventListener === 'function') {
-        media.removeEventListener('change', handleMediaChange);
-      } else {
-        media.removeListener(handleMediaChange);
+      if (media) {
+        if (typeof media.removeEventListener === 'function') {
+          media.removeEventListener('change', handleMediaChange);
+        } else {
+          media.removeListener(handleMediaChange);
+        }
       }
       window.removeEventListener('storage', handleStorage);
     };
