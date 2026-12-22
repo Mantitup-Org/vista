@@ -58,11 +58,103 @@ function stripCommentsAndWhitespace(source) {
 function normalizeSource(source) {
     return stripCommentsAndWhitespace(source);
 }
+/**
+ * Removes comments from a source file while preserving newlines and line
+ * positions, returning both the comment-stripped source (`code`) and a
+ * same-length copy (`masked`) whose string literal interiors are replaced with
+ * spaces (preserving newlines).
+ *
+ * Matching export declarations against `masked` prevents export-like text or
+ * semicolons inside string/template literals from shadowing an active export
+ * (see #277), and scanning the value terminator against `masked` prevents a
+ * semicolon inside a literal value from truncating it prematurely.
+ *
+ * - `'...'`, `"..."` and `` `...` `` are copied verbatim into `code` (backslash
+ *   escapes honoured); their interiors are masked with spaces in `masked`.
+ * - `// ...` is dropped from both, but the terminating newline is kept.
+ * - `/* ... *\/` has each non-newline character replaced by a space in both, so
+ *   tokens on either side cannot merge and newlines/column positions survive.
+ * - An unterminated `/*` is stripped to end of file.
+ */
+function stripCommentsAndMaskStrings(source) {
+    let code = '';
+    let masked = '';
+    let index = 0;
+    const length = source.length;
+    while (index < length) {
+        const char = source[index];
+        const next = index + 1 < length ? source[index + 1] : '';
+        if (char === '/' && next === '/') {
+            index += 2;
+            while (index < length && source[index] !== '\n') {
+                index += 1;
+            }
+            // Leave the newline itself for the next iteration to copy.
+            continue;
+        }
+        if (char === '/' && next === '*') {
+            index += 2;
+            while (index < length) {
+                if (source[index] === '*' && source[index + 1] === '/') {
+                    index += 2;
+                    break;
+                }
+                // Preserve newlines so line structure (and `^` anchoring) survives.
+                const ch = source[index] === '\n' ? '\n' : ' ';
+                code += ch;
+                masked += ch;
+                index += 1;
+            }
+            continue;
+        }
+        if (char === "'" || char === '"' || char === '`') {
+            const quote = char;
+            code += char;
+            masked += char;
+            index += 1;
+            while (index < length) {
+                const inner = source[index];
+                if (inner === '\\' && index + 1 < length) {
+                    const escaped = source[index + 1];
+                    code += inner + escaped;
+                    masked += ' ' + (escaped === '\n' ? '\n' : ' ');
+                    index += 2;
+                    continue;
+                }
+                code += inner;
+                if (inner === quote) {
+                    masked += quote;
+                    index += 1;
+                    break;
+                }
+                masked += inner === '\n' ? '\n' : ' ';
+                index += 1;
+            }
+            continue;
+        }
+        code += char;
+        masked += char;
+        index += 1;
+    }
+    return { code, masked };
+}
 function extractRawExportValue(source, exportName) {
-    const normalizedSource = normalizeSource(source);
-    const exportPattern = new RegExp(`export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`, 'm');
-    const match = normalizedSource.match(exportPattern);
-    return match?.[1]?.trim() ?? null;
+    // Strip comments and mask string literal interiors: neither a commented-out
+    // `// export const revalidate = 3600;` nor a string like
+    // `const example = '; export const revalidate = 10';` may win over the active export.
+    const { code, masked } = stripCommentsAndMaskStrings(source);
+    const exportPattern = new RegExp(`(?:^|;)\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*`, 'm');
+    const match = exportPattern.exec(masked);
+    if (!match) {
+        return null;
+    }
+    const valueStart = match.index + match[0].length;
+    let valueEnd = valueStart;
+    while (valueEnd < masked.length && masked[valueEnd] !== ';' && masked[valueEnd] !== '\n') {
+        valueEnd += 1;
+    }
+    const raw = code.slice(valueStart, valueEnd).trim();
+    return raw || null;
 }
 function extractQuotedStrings(rawValue) {
     const trimmed = rawValue.trim();
