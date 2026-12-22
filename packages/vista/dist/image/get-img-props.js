@@ -76,8 +76,11 @@ function getImgProps(props, config = image_config_1.imageConfigDefault, defaultL
     const widthInt = toInt(width);
     const heightInt = toInt(height);
     const qualityInt = toInt(quality);
+    // Extension detection runs on the path only: drop the `?query` AND the `#fragment`
+    // first, so `/icons.svg#search` is still an SVG while a raster asset that merely
+    // mentions `.svg` in its query/fragment (`/photo.png#icons.svg`) is not.
     const srcPath = String(src || '')
-        .split('?')[0]
+        .split(/[?#]/)[0]
         .toLowerCase();
     const passthroughSrc = srcPath.startsWith('data:') ||
         srcPath.startsWith('blob:') ||
