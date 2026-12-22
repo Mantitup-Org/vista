@@ -157,7 +157,10 @@ export function getImgProps(
     isVercelStaticBuild();
 
   let finalSrc = src;
-  let srcSet: string | undefined;
+  // `srcSet` is not destructured above, so the caller's explicit value lives in `rest`.
+  // Preserve it: when Vista generates no candidates (unoptimized, passthrough formats,
+  // static hosts) the caller's own srcSet must survive instead of becoming `undefined`.
+  let srcSet: string | undefined = rest.srcSet;
 
   if (!disableOptimization) {
     const plan = planSrcSet(widthInt, sizes, fill, config);
