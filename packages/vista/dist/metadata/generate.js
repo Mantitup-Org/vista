@@ -271,7 +271,7 @@ function generateOtherMeta(other) {
     });
     return elements;
 }
-function generateAppleWebAppMeta(appleWebApp) {
+function generateAppleWebAppMeta(appleWebApp, base) {
     if (appleWebApp === null || appleWebApp === undefined)
         return [];
     const elements = [];
@@ -289,6 +289,28 @@ function generateAppleWebAppMeta(appleWebApp) {
     }
     if (appleWebApp.statusBarStyle) {
         elements.push((0, jsx_runtime_1.jsx)("meta", { name: "apple-mobile-web-app-status-bar-style", content: appleWebApp.statusBarStyle }, "apple-mobile-web-app-status-bar-style"));
+    }
+    // Startup images (#274): legacy iOS splash screens rely on
+    // <link rel="apple-touch-startup-image">, which the previous renderer dropped.
+    if (appleWebApp.startupImage) {
+        const startupImages = Array.isArray(appleWebApp.startupImage)
+            ? appleWebApp.startupImage
+            : [appleWebApp.startupImage];
+        startupImages.forEach((entry, index) => {
+            if (!entry)
+                return;
+            if (typeof entry === 'string') {
+                const href = resolveUrl(entry, base);
+                if (!href)
+                    return;
+                elements.push((0, jsx_runtime_1.jsx)("link", { rel: "apple-touch-startup-image", href: href }, `apple-touch-startup-image-${index}`));
+                return;
+            }
+            const href = resolveUrl(entry.url, base);
+            if (!href)
+                return;
+            elements.push((0, jsx_runtime_1.jsx)("link", { rel: "apple-touch-startup-image", href: href, media: entry.media || undefined }, `apple-touch-startup-image-${index}`));
+        });
     }
     return elements;
 }
@@ -417,7 +439,7 @@ function MetadataRenderer({ metadata, parentTemplate, }) {
     const base = metadata.metadataBase;
     const inheritedTemplate = parentTemplate ?? (0, merge_1.resolveParentTitleTemplate)(metadata);
     const title = resolveTitle(metadata.title, inheritedTemplate);
-    return ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [title && (0, jsx_runtime_1.jsx)("title", { children: title }), generateBasicMeta(metadata), generateAuthorMeta(metadata.authors), generateRobotsMeta(metadata.robots), generateOpenGraphMeta(metadata.openGraph, base), generateTwitterMeta(metadata.twitter, base), generateIconLinks(metadata.icons), generateVerificationMeta(metadata.verification), generateAlternateLinks(metadata.alternates, base), generateAppleWebAppMeta(metadata.appleWebApp), generateFormatDetectionMeta(metadata.formatDetection), generateOtherMeta(metadata.other), metadata.manifest && ((0, jsx_runtime_1.jsx)("link", { rel: "manifest", href: resolveUrl(metadata.manifest, base) || '' })), metadata.classification && ((0, jsx_runtime_1.jsx)("meta", { name: "classification", content: metadata.classification }))] }));
+    return ((0, jsx_runtime_1.jsxs)(jsx_runtime_1.Fragment, { children: [title && (0, jsx_runtime_1.jsx)("title", { children: title }), generateBasicMeta(metadata), generateAuthorMeta(metadata.authors), generateRobotsMeta(metadata.robots), generateOpenGraphMeta(metadata.openGraph, base), generateTwitterMeta(metadata.twitter, base), generateIconLinks(metadata.icons), generateVerificationMeta(metadata.verification), generateAlternateLinks(metadata.alternates, base), generateAppleWebAppMeta(metadata.appleWebApp, base), generateFormatDetectionMeta(metadata.formatDetection), generateOtherMeta(metadata.other), metadata.manifest && ((0, jsx_runtime_1.jsx)("link", { rel: "manifest", href: resolveUrl(metadata.manifest, base) || '' })), metadata.classification && ((0, jsx_runtime_1.jsx)("meta", { name: "classification", content: metadata.classification }))] }));
 }
 /**
  * Converts metadata to HTML string for SSR injection.
