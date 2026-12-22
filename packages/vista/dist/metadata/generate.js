@@ -242,8 +242,20 @@ function generateTwitterMeta(twitter, base) {
     if (twitter.site) {
         elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:site", content: twitter.site }, "twitter:site"));
     }
+    // Numeric site id (`twitter:site:id`), e.g. 9007199254740993.
+    // String() keeps IDs above Number.MAX_SAFE_INTEGER exact when callers
+    // pass them as strings; empty/undefined/null emit nothing.
+    if (twitter.siteId !== undefined && twitter.siteId !== null && twitter.siteId !== '') {
+        elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:site:id", content: String(twitter.siteId) }, "twitter:site:id"));
+    }
     if (twitter.creator) {
         elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:creator", content: twitter.creator }, "twitter:creator"));
+    }
+    // Numeric creator id (`twitter:creator:id`), see note above.
+    if (twitter.creatorId !== undefined &&
+        twitter.creatorId !== null &&
+        twitter.creatorId !== '') {
+        elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:creator:id", content: String(twitter.creatorId) }, "twitter:creator:id"));
     }
     if (twitter.title) {
         elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:title", content: twitter.title }, "twitter:title"));
