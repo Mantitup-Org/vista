@@ -273,6 +273,39 @@ function getCallServer(): (id: string, args: unknown[]) => Promise<unknown> {
   return _callServer!;
 }
 
+/**
+ * Resolve a navigation target against the current document.
+ *
+ * The base must be the full current href, not just the origin: a relative target
+ * such as `?page=2` or `../about` is resolved against the *current path*
+ * (`/store/items?page=1` → `/store/items?page=2`). Resolving against
+ * `window.location.origin` instead turns `?page=2` into `/?page=2`, which renders
+ * the root route while the address bar keeps the nested URL (#289).
+ */
+export function resolveNavigationUrl(url: string): URL {
+  const location = typeof window !== 'undefined' ? window.location : undefined;
+  const href = location?.href;
+  const origin = location?.origin;
+
+  if (href) {
+    try {
+      return new URL(url, href);
+    } catch {
+      // Malformed href (e.g. an opaque base): fall through to the origin.
+    }
+  }
+  if (origin) {
+    try {
+      return new URL(url, origin);
+    } catch {
+      // Malformed/unusable origin: fall through to a placeholder base.
+    }
+  }
+  // Last resort (no location, or a base that cannot be parsed): still return a URL
+  // for relative targets instead of throwing inside navigation.
+  return new URL(url, 'http://localhost');
+}
+
 function flightRequestUrl(pathname: string, search: string): string {
   const normalized = pathname === '/' ? '' : pathname.replace(/\/$/, '');
   // Static CDNs rewrite `/rsc/docs` → `/rsc/docs.rsc`. Request the extensionless
@@ -649,7 +682,7 @@ export function RSCRouter({ initialResponse, initialPathname }: RSCRouterProps) 
   // Navigation methods
   const navigate = React.useCallback(
     (url: string, mode: 'push' | 'replace', options?: NavigationOptions) => {
-      const parsed = new URL(url, window.location.origin);
+      const parsed = resolveNavigationUrl(url);
       const newPath = parsed.pathname;
       const newSearch = parsed.search;
 
@@ -698,7 +731,7 @@ export function RSCRouter({ initialResponse, initialPathname }: RSCRouterProps) 
   const forward = React.useCallback(() => window.history.forward(), []);
 
   const prefetch = React.useCallback((url: string) => {
-    const parsed = new URL(url, window.location.origin);
+    const parsed = resolveNavigationUrl(url);
     prefetchFlight(parsed.pathname, parsed.search);
   }, []);
 
@@ -712,7 +745,7 @@ export function RSCRouter({ initialResponse, initialPathname }: RSCRouterProps) 
   }, []);
 
   const resume = React.useCallback((url: string) => {
-    const parsed = new URL(url, window.location.origin);
+    const parsed = resolveNavigationUrl(url);
     const nextPath = parsed.pathname;
     const nextSearch = parsed.search;
     const nextUrl = `${nextPath}${nextSearch}`;

@@ -45,6 +45,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.__flightCacheForTests = exports.RSCRouterContext = void 0;
+exports.resolveNavigationUrl = resolveNavigationUrl;
 exports.scrollAfterNavigation = scrollAfterNavigation;
 exports.RSCRouter = RSCRouter;
 exports.useRSCRouter = useRSCRouter;
@@ -194,6 +195,39 @@ function getCallServer() {
         }
     }
     return _callServer;
+}
+/**
+ * Resolve a navigation target against the current document.
+ *
+ * The base must be the full current href, not just the origin: a relative target
+ * such as `?page=2` or `../about` is resolved against the *current path*
+ * (`/store/items?page=1` → `/store/items?page=2`). Resolving against
+ * `window.location.origin` instead turns `?page=2` into `/?page=2`, which renders
+ * the root route while the address bar keeps the nested URL (#289).
+ */
+function resolveNavigationUrl(url) {
+    const location = typeof window !== 'undefined' ? window.location : undefined;
+    const href = location?.href;
+    const origin = location?.origin;
+    if (href) {
+        try {
+            return new URL(url, href);
+        }
+        catch {
+            // Malformed href (e.g. an opaque base): fall through to the origin.
+        }
+    }
+    if (origin) {
+        try {
+            return new URL(url, origin);
+        }
+        catch {
+            // Malformed/unusable origin: fall through to a placeholder base.
+        }
+    }
+    // Last resort (no location, or a base that cannot be parsed): still return a URL
+    // for relative targets instead of throwing inside navigation.
+    return new URL(url, 'http://localhost');
 }
 function flightRequestUrl(pathname, search) {
     const normalized = pathname === '/' ? '' : pathname.replace(/\/$/, '');
@@ -489,7 +523,7 @@ function RSCRouter({ initialResponse, initialPathname }) {
     }, []);
     // Navigation methods
     const navigate = React.useCallback((url, mode, options) => {
-        const parsed = new URL(url, window.location.origin);
+        const parsed = resolveNavigationUrl(url);
         const newPath = parsed.pathname;
         const newSearch = parsed.search;
         if (mode === 'push') {
@@ -524,7 +558,7 @@ function RSCRouter({ initialResponse, initialPathname }) {
     const back = React.useCallback(() => window.history.back(), []);
     const forward = React.useCallback(() => window.history.forward(), []);
     const prefetch = React.useCallback((url) => {
-        const parsed = new URL(url, window.location.origin);
+        const parsed = resolveNavigationUrl(url);
         prefetchFlight(parsed.pathname, parsed.search);
     }, []);
     const refresh = React.useCallback(() => {
@@ -536,7 +570,7 @@ function RSCRouter({ initialResponse, initialPathname }) {
         });
     }, []);
     const resume = React.useCallback((url) => {
-        const parsed = new URL(url, window.location.origin);
+        const parsed = resolveNavigationUrl(url);
         const nextPath = parsed.pathname;
         const nextSearch = parsed.search;
         const nextUrl = `${nextPath}${nextSearch}`;
