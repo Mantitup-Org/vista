@@ -200,3 +200,64 @@ test('responsive width with a fixed style.height fills the wrapper box', () => {
   assert.equal(wrapper['aspect-ratio'], '1200 / 800');
   assert.equal(img.style.height, '100%');
 });
+
+test('width-only responsive style falls back height to auto so aspectRatio sizes wrapper', () => {
+  const html = render({
+    src: '/hero.png',
+    alt: 'Hero',
+    width: 1200,
+    height: 800,
+    placeholder: 'blur',
+    blurDataURL: BLUR,
+    style: { width: '100%' },
+  });
+
+  const { wrapper, img } = parseMarkup(html);
+
+  assert.equal(wrapper.width, '100%');
+  assert.equal(wrapper.height, 'auto');
+  assert.equal(wrapper['aspect-ratio'], '1200 / 800');
+  assert.equal(img.style.width, '100%');
+  assert.equal(img.style.height, 'auto');
+});
+
+test('height-only responsive style falls back width to auto so aspectRatio sizes wrapper', () => {
+  const html = render({
+    src: '/hero.png',
+    alt: 'Hero',
+    width: 1200,
+    height: 800,
+    placeholder: 'blur',
+    blurDataURL: BLUR,
+    style: { height: 240 },
+  });
+
+  const { wrapper, img } = parseMarkup(html);
+
+  assert.equal(wrapper.width, 'auto');
+  assert.equal(wrapper.height, '240px');
+  assert.equal(wrapper['aspect-ratio'], '1200 / 800');
+  assert.equal(img.style.height, '100%');
+});
+
+test('non-responsive blur image does not duplicate margin or maxWidth onto wrapper', () => {
+  const html = render({
+    src: '/hero.png',
+    alt: 'Hero',
+    width: 1200,
+    height: 800,
+    placeholder: 'blur',
+    blurDataURL: BLUR,
+    style: { marginTop: 16, maxWidth: '100%' },
+  });
+
+  const { wrapper, img } = parseMarkup(html);
+
+  assert.equal(wrapper.width, '1200px');
+  assert.equal(wrapper.height, '800px');
+  assert.equal(wrapper['margin-top'], undefined);
+  assert.equal(wrapper['max-width'], undefined);
+  assert.equal(wrapper['aspect-ratio'], undefined);
+  assert.equal(img.style['margin-top'], '16px');
+  assert.equal(img.style['max-width'], '100%');
+});

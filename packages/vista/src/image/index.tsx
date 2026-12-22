@@ -136,35 +136,41 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
     // Box properties the wrapper adopts, so the inner <img> does not repeat them.
     const { outer: outerStyle, inner: innerStyle } = splitOuterStyle(imgProps.style);
 
-    // Wrapper box: responsive values win, intrinsic width/height are the fallback.
+    // Wrapper box: responsive values win; unset axis falls back to 'auto' so aspectRatio drives sizing.
+    // Fixed-size blur images keep intrinsic pixel fallbacks and leave outer box properties on the <img>.
     const sizingStyle: React.CSSProperties = {
         display: imgProps.style?.display || 'inline-block',
-        width: imgProps.style?.width ?? imgProps.width,
-        height: imgProps.style?.height ?? imgProps.height,
+        width: responsiveSizing
+            ? (outerStyle.width ?? 'auto')
+            : (imgProps.style?.width ?? imgProps.width),
+        height: responsiveSizing
+            ? (outerStyle.height ?? 'auto')
+            : (imgProps.style?.height ?? imgProps.height),
     };
-    if (outerStyle.maxWidth !== undefined) sizingStyle.maxWidth = outerStyle.maxWidth;
-    if (outerStyle.minWidth !== undefined) sizingStyle.minWidth = outerStyle.minWidth;
-    if (outerStyle.maxHeight !== undefined) sizingStyle.maxHeight = outerStyle.maxHeight;
-    if (outerStyle.minHeight !== undefined) sizingStyle.minHeight = outerStyle.minHeight;
-    if (outerStyle.margin !== undefined) sizingStyle.margin = outerStyle.margin;
-    if (outerStyle.marginTop !== undefined) sizingStyle.marginTop = outerStyle.marginTop;
-    if (outerStyle.marginRight !== undefined) sizingStyle.marginRight = outerStyle.marginRight;
-    if (outerStyle.marginBottom !== undefined) sizingStyle.marginBottom = outerStyle.marginBottom;
-    if (outerStyle.marginLeft !== undefined) sizingStyle.marginLeft = outerStyle.marginLeft;
-    if (outerStyle.aspectRatio !== undefined) {
-        sizingStyle.aspectRatio = outerStyle.aspectRatio;
-    } else if (
-        responsiveSizing &&
-        typeof imgProps.width === 'number' &&
-        Number.isFinite(imgProps.width) &&
-        imgProps.width > 0 &&
-        typeof imgProps.height === 'number' &&
-        Number.isFinite(imgProps.height) &&
-        imgProps.height > 0
-    ) {
-        // `width: 100%; height: auto` then resolves to the exact intrinsic box before
-        // load: zero overflow and zero layout shift, matching the loaded image.
-        sizingStyle.aspectRatio = `${imgProps.width} / ${imgProps.height}`;
+    if (responsiveSizing) {
+        if (outerStyle.maxWidth !== undefined) sizingStyle.maxWidth = outerStyle.maxWidth;
+        if (outerStyle.minWidth !== undefined) sizingStyle.minWidth = outerStyle.minWidth;
+        if (outerStyle.maxHeight !== undefined) sizingStyle.maxHeight = outerStyle.maxHeight;
+        if (outerStyle.minHeight !== undefined) sizingStyle.minHeight = outerStyle.minHeight;
+        if (outerStyle.margin !== undefined) sizingStyle.margin = outerStyle.margin;
+        if (outerStyle.marginTop !== undefined) sizingStyle.marginTop = outerStyle.marginTop;
+        if (outerStyle.marginRight !== undefined) sizingStyle.marginRight = outerStyle.marginRight;
+        if (outerStyle.marginBottom !== undefined) sizingStyle.marginBottom = outerStyle.marginBottom;
+        if (outerStyle.marginLeft !== undefined) sizingStyle.marginLeft = outerStyle.marginLeft;
+        if (outerStyle.aspectRatio !== undefined) {
+            sizingStyle.aspectRatio = outerStyle.aspectRatio;
+        } else if (
+            typeof imgProps.width === 'number' &&
+            Number.isFinite(imgProps.width) &&
+            imgProps.width > 0 &&
+            typeof imgProps.height === 'number' &&
+            Number.isFinite(imgProps.height) &&
+            imgProps.height > 0
+        ) {
+            // `width: 100%; height: auto` then resolves to the exact intrinsic box before
+            // load: zero overflow and zero layout shift, matching the loaded image.
+            sizingStyle.aspectRatio = `${imgProps.width} / ${imgProps.height}`;
+        }
     }
 
     // Render image element
