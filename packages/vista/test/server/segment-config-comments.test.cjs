@@ -129,3 +129,32 @@ test('multiple semicolon-separated exports on one line are all parsed', () => {
   assert.deepEqual(issues, []);
   assert.deepEqual(getSegmentConfigExportNames(source), ['revalidate', 'maxDuration']);
 });
+
+test('export-like string with semicolon does not shadow active export or trigger false positive', () => {
+  const withActive = [
+    "const example = '; export const revalidate = 10';",
+    'export const revalidate = 60;',
+  ].join('\n');
+  const activeResult = parseSegmentConfig(withActive, 'page.tsx');
+  assert.equal(activeResult.config.revalidate, 60);
+  assert.deepEqual(activeResult.issues, []);
+
+  const stringOnly = "const example = '; export const revalidate = 10';\n";
+  const onlyResult = parseSegmentConfig(stringOnly, 'page.tsx');
+  assert.equal(onlyResult.config.revalidate, undefined);
+  assert.deepEqual(onlyResult.issues, []);
+  assert.deepEqual(getSegmentConfigExportNames(stringOnly), []);
+});
+
+test('export-like multi-line template literal does not shadow active export', () => {
+  const source = [
+    'const doc = `',
+    'export const revalidate = 10',
+    '`;',
+    'export const revalidate = 60;',
+  ].join('\n');
+
+  const { config, issues } = parseSegmentConfig(source, 'page.tsx');
+  assert.equal(config.revalidate, 60);
+  assert.deepEqual(issues, []);
+});

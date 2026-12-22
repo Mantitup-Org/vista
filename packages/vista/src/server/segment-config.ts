@@ -105,22 +105,26 @@ function normalizeSource(source: string): string {
 }
 
 /**
- * Removes comments from a source file while preserving everything else,
- * including newlines and line positions, and leaving string literals intact.
+ * Removes comments from a source file while preserving newlines and line
+ * positions, returning both the comment-stripped source (`code`) and a
+ * same-length copy (`masked`) whose string literal interiors are replaced with
+ * spaces (preserving newlines).
  *
- * This is deliberately character-by-character rather than regex-based: a naive
- * comment stripper would happily eat the `//` inside `'https://example.com'`
- * (see #277), and dropping lines entirely would shift the text so that
- * line-anchored `export` detection matches the wrong statement.
+ * Matching export declarations against `masked` prevents export-like text or
+ * semicolons inside string/template literals from shadowing an active export
+ * (see #277), and scanning the value terminator against `masked` prevents a
+ * semicolon inside a literal value from truncating it prematurely.
  *
- * - `'...'`, `"..."` and `` `...` `` are copied verbatim (backslash escapes honoured).
- * - `// ...` is dropped, but the terminating newline is kept.
- * - `/* ... *\/` has each non-newline character replaced by a space, so tokens
- *   on either side cannot merge and newlines/column positions survive.
+ * - `'...'`, `"..."` and `` `...` `` are copied verbatim into `code` (backslash
+ *   escapes honoured); their interiors are masked with spaces in `masked`.
+ * - `// ...` is dropped from both, but the terminating newline is kept.
+ * - `/* ... *\/` has each non-newline character replaced by a space in both, so
+ *   tokens on either side cannot merge and newlines/column positions survive.
  * - An unterminated `/*` is stripped to end of file.
  */
-function stripCommentsPreservingStrings(source: string): string {
-  let out = '';
+function stripCommentsAndMaskStrings(source: string): { code: string; masked: string } {
+  let code = '';
+  let masked = '';
   let index = 0;
   const length = source.length;
 
@@ -145,7 +149,9 @@ function stripCommentsPreservingStrings(source: string): string {
           break;
         }
         // Preserve newlines so line structure (and `^` anchoring) survives.
-        out += source[index] === '\n' ? '\n' : ' ';
+        const ch = source[index] === '\n' ? '\n' : ' ';
+        code += ch;
+        masked += ch;
         index += 1;
       }
       continue;
@@ -153,41 +159,58 @@ function stripCommentsPreservingStrings(source: string): string {
 
     if (char === "'" || char === '"' || char === '`') {
       const quote = char;
-      out += char;
+      code += char;
+      masked += char;
       index += 1;
       while (index < length) {
         const inner = source[index];
         if (inner === '\\' && index + 1 < length) {
-          out += inner + source[index + 1];
+          const escaped = source[index + 1];
+          code += inner + escaped;
+          masked += ' ' + (escaped === '\n' ? '\n' : ' ');
           index += 2;
           continue;
         }
-        out += inner;
-        index += 1;
+        code += inner;
         if (inner === quote) {
+          masked += quote;
+          index += 1;
           break;
         }
+        masked += inner === '\n' ? '\n' : ' ';
+        index += 1;
       }
       continue;
     }
 
-    out += char;
+    code += char;
+    masked += char;
     index += 1;
   }
 
-  return out;
+  return { code, masked };
 }
 
 function extractRawExportValue(source: string, exportName: SegmentConfigExportName): string | null {
-  // Strip comments but keep strings and line structure: a commented-out
-  // `// export const revalidate = 3600;` must never win over the active export.
-  const strippedSource = stripCommentsPreservingStrings(source);
+  // Strip comments and mask string literal interiors: neither a commented-out
+  // `// export const revalidate = 3600;` nor a string like
+  // `const example = '; export const revalidate = 10';` may win over the active export.
+  const { code, masked } = stripCommentsAndMaskStrings(source);
   const exportPattern = new RegExp(
-    `(?:^|;)\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`,
+    `(?:^|;)\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*`,
     'm'
   );
-  const match = strippedSource.match(exportPattern);
-  return match?.[1]?.trim() ?? null;
+  const match = exportPattern.exec(masked);
+  if (!match) {
+    return null;
+  }
+  const valueStart = match.index + match[0].length;
+  let valueEnd = valueStart;
+  while (valueEnd < masked.length && masked[valueEnd] !== ';' && masked[valueEnd] !== '\n') {
+    valueEnd += 1;
+  }
+  const raw = code.slice(valueStart, valueEnd).trim();
+  return raw || null;
 }
 
 function extractQuotedStrings(rawValue: string): string[] | null {
