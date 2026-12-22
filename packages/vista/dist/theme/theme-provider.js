@@ -16,8 +16,27 @@ function sanitizeTheme(value, fallback) {
     }
     return fallback;
 }
+function readStoredTheme(fallback) {
+    try {
+        return sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), fallback);
+    }
+    catch {
+        return fallback;
+    }
+}
+function writeStoredTheme(theme) {
+    try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+    catch {
+        /* ignore storage errors */
+    }
+}
 function getSystemTheme() {
     if (typeof window === 'undefined') {
+        return 'dark';
+    }
+    if (typeof window.matchMedia !== 'function') {
         return 'dark';
     }
     return window.matchMedia(MEDIA_QUERY).matches ? 'dark' : 'light';
@@ -39,8 +58,10 @@ function applyTheme(theme) {
 function ThemeProvider({ children, defaultTheme = 'system', }) {
     const [theme, setThemeState] = (0, react_1.useState)(defaultTheme);
     const [mounted, setMounted] = (0, react_1.useState)(false);
+    const themeRef = (0, react_1.useRef)(theme);
+    themeRef.current = theme;
     (0, react_1.useEffect)(() => {
-        const nextTheme = sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), defaultTheme);
+        const nextTheme = readStoredTheme(defaultTheme);
         setThemeState(nextTheme);
         applyTheme(nextTheme);
         setMounted(true);
@@ -48,16 +69,15 @@ function ThemeProvider({ children, defaultTheme = 'system', }) {
     (0, react_1.useEffect)(() => {
         if (!mounted)
             return;
-        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+        writeStoredTheme(theme);
         applyTheme(theme);
     }, [mounted, theme]);
     (0, react_1.useEffect)(() => {
         if (!mounted)
             return;
-        const media = window.matchMedia(MEDIA_QUERY);
+        let media;
         const handleMediaChange = () => {
-            const currentTheme = sanitizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY), defaultTheme);
-            if (currentTheme === 'system') {
+            if (themeRef.current === 'system') {
                 applyTheme('system');
             }
         };
@@ -68,19 +88,24 @@ function ThemeProvider({ children, defaultTheme = 'system', }) {
             setThemeState(nextTheme);
             applyTheme(nextTheme);
         };
-        if (typeof media.addEventListener === 'function') {
-            media.addEventListener('change', handleMediaChange);
-        }
-        else {
-            media.addListener(handleMediaChange);
+        if (typeof window.matchMedia === 'function') {
+            media = window.matchMedia(MEDIA_QUERY);
+            if (typeof media.addEventListener === 'function') {
+                media.addEventListener('change', handleMediaChange);
+            }
+            else {
+                media.addListener(handleMediaChange);
+            }
         }
         window.addEventListener('storage', handleStorage);
         return () => {
-            if (typeof media.removeEventListener === 'function') {
-                media.removeEventListener('change', handleMediaChange);
-            }
-            else {
-                media.removeListener(handleMediaChange);
+            if (media) {
+                if (typeof media.removeEventListener === 'function') {
+                    media.removeEventListener('change', handleMediaChange);
+                }
+                else {
+                    media.removeListener(handleMediaChange);
+                }
             }
             window.removeEventListener('storage', handleStorage);
         };
