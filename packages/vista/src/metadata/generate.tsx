@@ -380,6 +380,58 @@ function generateTwitterMeta(
     });
   }
 
+  // Twitter player card descriptors (#253). `players` only exists on the
+  // 'player' variant of the Twitter union; guard on the card so a stray
+  // `players` property passed at runtime cannot emit them for other cards.
+  if (twitter.card === 'player' && 'players' in twitter && twitter.players) {
+    const players = Array.isArray(twitter.players) ? twitter.players : [twitter.players];
+    players.forEach((player, index) => {
+      if (!player) return;
+
+      if (player.playerUrl) {
+        const playerUrl = resolveUrl(player.playerUrl, base) || player.playerUrl.toString();
+        if (playerUrl) {
+          elements.push(
+            <meta key={`twitter:player:${index}`} name="twitter:player" content={playerUrl} />
+          );
+        }
+      }
+
+      if (player.width !== undefined && player.width !== null) {
+        elements.push(
+          <meta
+            key={`twitter:player:width:${index}`}
+            name="twitter:player:width"
+            content={String(player.width)}
+          />
+        );
+      }
+
+      if (player.height !== undefined && player.height !== null) {
+        elements.push(
+          <meta
+            key={`twitter:player:height:${index}`}
+            name="twitter:player:height"
+            content={String(player.height)}
+          />
+        );
+      }
+
+      if (player.streamUrl) {
+        const streamUrl = resolveUrl(player.streamUrl, base) || player.streamUrl.toString();
+        if (streamUrl) {
+          elements.push(
+            <meta
+              key={`twitter:player:stream:${index}`}
+              name="twitter:player:stream"
+              content={streamUrl}
+            />
+          );
+        }
+      }
+    });
+  }
+
   return elements;
 }
 
