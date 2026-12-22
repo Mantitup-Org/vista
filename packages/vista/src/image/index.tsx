@@ -31,6 +31,7 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
         placeholder,
         blurDataURL,
         fill,
+        onLoad,
         onLoadingComplete,
         onError,
         priority,
@@ -57,13 +58,19 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
         const img = event.currentTarget;
         setIsLoaded(true);
 
+        // The caller's onLoad is destructured out of `props` (so it is not forwarded
+        // through `restProps`/`imgProps` and then overwritten here) and called here.
+        if (typeof onLoad === 'function') {
+            onLoad(event);
+        }
+
         if (onLoadingComplete) {
             onLoadingComplete({
                 naturalWidth: img.naturalWidth,
                 naturalHeight: img.naturalHeight,
             });
         }
-    }, [onLoadingComplete]);
+    }, [onLoad, onLoadingComplete]);
 
     const handleError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
         if (!useDirectSrc) {
@@ -86,9 +93,10 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
     const effectiveSrc = useDirectSrc ? fallbackSrc : imgProps.src;
     const effectiveSrcSet = useDirectSrc ? undefined : imgProps.srcSet;
 
-    // Determine if we should show blur placeholder
-    const showBlur = placeholder === 'blur' && blurDataURL && !isLoaded;
-    const needsWrapper = showBlur;
+    // Keep the wrapper and blur overlay mounted for the lifetime of a blur image
+    // so flipping `isLoaded` fades the image in without remounting the <img> node.
+    const hasBlurPlaceholder = placeholder === 'blur' && Boolean(blurDataURL);
+    const needsWrapper = hasBlurPlaceholder;
 
     // Render image element
     const imageElement = (
@@ -99,7 +107,7 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
             onError={handleError}
             style={{
                 ...imgProps.style,
-                ...(showBlur ? {
+                ...(hasBlurPlaceholder ? {
                     opacity: isLoaded ? 1 : 0,
                     transition: 'opacity 0.5s ease-in-out'
                 } : {}),
@@ -139,6 +147,7 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
                         ...blurStyle,
                         backgroundImage: `url("${blurDataURL}")`,
                         opacity: isLoaded ? 0 : 1,
+                        pointerEvents: 'none',
                     }}
                     aria-hidden="true"
                 />

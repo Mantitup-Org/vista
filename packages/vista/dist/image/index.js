@@ -27,7 +27,7 @@ const wrapperStyle = {
     overflow: 'hidden',
 };
 exports.Image = (0, react_1.forwardRef)((props, ref) => {
-    const { placeholder, blurDataURL, fill, onLoadingComplete, onError, priority, ...restProps } = props;
+    const { placeholder, blurDataURL, fill, onLoad, onLoadingComplete, onError, priority, ...restProps } = props;
     const [isLoaded, setIsLoaded] = (0, react_1.useState)(false);
     const [useDirectSrc, setUseDirectSrc] = (0, react_1.useState)(false);
     // Combine refs
@@ -46,13 +46,18 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
     const handleLoad = (0, react_1.useCallback)((event) => {
         const img = event.currentTarget;
         setIsLoaded(true);
+        // The caller's onLoad is destructured out of `props` (so it is not forwarded
+        // through `restProps`/`imgProps` and then overwritten here) and called here.
+        if (typeof onLoad === 'function') {
+            onLoad(event);
+        }
         if (onLoadingComplete) {
             onLoadingComplete({
                 naturalWidth: img.naturalWidth,
                 naturalHeight: img.naturalHeight,
             });
         }
-    }, [onLoadingComplete]);
+    }, [onLoad, onLoadingComplete]);
     const handleError = (0, react_1.useCallback)((event) => {
         if (!useDirectSrc) {
             // If optimizer endpoint fails (common on static hosts), fall back to raw src.
@@ -67,13 +72,14 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
     const fallbackSrc = String(restProps.src || '');
     const effectiveSrc = useDirectSrc ? fallbackSrc : imgProps.src;
     const effectiveSrcSet = useDirectSrc ? undefined : imgProps.srcSet;
-    // Determine if we should show blur placeholder
-    const showBlur = placeholder === 'blur' && blurDataURL && !isLoaded;
-    const needsWrapper = showBlur;
+    // Keep the wrapper and blur overlay mounted for the lifetime of a blur image
+    // so flipping `isLoaded` fades the image in without remounting the <img> node.
+    const hasBlurPlaceholder = placeholder === 'blur' && Boolean(blurDataURL);
+    const needsWrapper = hasBlurPlaceholder;
     // Render image element
     const imageElement = ((0, jsx_runtime_1.jsx)("img", { ...imgProps, ref: setRefs, onLoad: handleLoad, onError: handleError, style: {
             ...imgProps.style,
-            ...(showBlur ? {
+            ...(hasBlurPlaceholder ? {
                 opacity: isLoaded ? 1 : 0,
                 transition: 'opacity 0.5s ease-in-out'
             } : {}),
@@ -98,6 +104,7 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
                         ...blurStyle,
                         backgroundImage: `url("${blurDataURL}")`,
                         opacity: isLoaded ? 0 : 1,
+                        pointerEvents: 'none',
                     }, "aria-hidden": "true" }), imageElement] }));
     }
     return imageElement;
