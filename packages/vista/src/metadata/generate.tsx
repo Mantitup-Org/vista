@@ -400,7 +400,8 @@ function generateOtherMeta(
 }
 
 function generateAppleWebAppMeta(
-  appleWebApp: boolean | AppleWebApp | null | undefined
+  appleWebApp: boolean | AppleWebApp | null | undefined,
+  base?: string | URL | null
 ): React.ReactElement[] {
   if (appleWebApp === null || appleWebApp === undefined) return [];
   const elements: React.ReactElement[] = [];
@@ -440,6 +441,39 @@ function generateAppleWebAppMeta(
       />
     );
   }
+
+  // Startup images (#274): legacy iOS splash screens rely on
+  // <link rel="apple-touch-startup-image">, which the previous renderer dropped.
+  if (appleWebApp.startupImage) {
+    const startupImages = Array.isArray(appleWebApp.startupImage)
+      ? appleWebApp.startupImage
+      : [appleWebApp.startupImage];
+
+    startupImages.forEach((entry, index) => {
+      if (!entry) return;
+
+      if (typeof entry === 'string') {
+        const href = resolveUrl(entry, base);
+        if (!href) return;
+        elements.push(
+          <link key={`apple-touch-startup-image-${index}`} rel="apple-touch-startup-image" href={href} />
+        );
+        return;
+      }
+
+      const href = resolveUrl(entry.url, base);
+      if (!href) return;
+      elements.push(
+        <link
+          key={`apple-touch-startup-image-${index}`}
+          rel="apple-touch-startup-image"
+          href={href}
+          media={entry.media || undefined}
+        />
+      );
+    });
+  }
+
   return elements;
 }
 
@@ -648,7 +682,7 @@ export function MetadataRenderer({
       {generateIconLinks(metadata.icons)}
       {generateVerificationMeta(metadata.verification)}
       {generateAlternateLinks(metadata.alternates, base)}
-      {generateAppleWebAppMeta(metadata.appleWebApp)}
+      {generateAppleWebAppMeta(metadata.appleWebApp, base)}
       {generateFormatDetectionMeta(metadata.formatDetection)}
       {generateOtherMeta(metadata.other)}
       {metadata.manifest && (
