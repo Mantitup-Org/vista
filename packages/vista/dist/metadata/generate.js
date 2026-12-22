@@ -257,6 +257,34 @@ function generateTwitterMeta(twitter, base) {
             elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:image", content: resolveUrl(image, base) || image.toString() }, `twitter:image:${index}`));
         });
     }
+    // Twitter player card descriptors (#253). `players` only exists on the
+    // 'player' variant of the Twitter union; guard on the card so a stray
+    // `players` property passed at runtime cannot emit them for other cards.
+    if (twitter.card === 'player' && 'players' in twitter && twitter.players) {
+        const players = Array.isArray(twitter.players) ? twitter.players : [twitter.players];
+        players.forEach((player, index) => {
+            if (!player)
+                return;
+            if (player.playerUrl) {
+                const playerUrl = resolveUrl(player.playerUrl, base) || player.playerUrl.toString();
+                if (playerUrl) {
+                    elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:player", content: playerUrl }, `twitter:player:${index}`));
+                }
+            }
+            if (player.width !== undefined && player.width !== null) {
+                elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:player:width", content: String(player.width) }, `twitter:player:width:${index}`));
+            }
+            if (player.height !== undefined && player.height !== null) {
+                elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:player:height", content: String(player.height) }, `twitter:player:height:${index}`));
+            }
+            if (player.streamUrl) {
+                const streamUrl = resolveUrl(player.streamUrl, base) || player.streamUrl.toString();
+                if (streamUrl) {
+                    elements.push((0, jsx_runtime_1.jsx)("meta", { name: "twitter:player:stream", content: streamUrl }, `twitter:player:stream:${index}`));
+                }
+            }
+        });
+    }
     return elements;
 }
 function generateOtherMeta(other) {
