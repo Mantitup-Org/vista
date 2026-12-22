@@ -61,8 +61,9 @@ export interface ScriptProps {
     [key: string]: any;
 }
 
-// Track loaded scripts to prevent duplicates
+// Track loaded and in-flight scripts to prevent duplicates
 const loadedScripts = new Set<string>();
+const pendingScripts = new Set<string>();
 
 /**
  * Script component for optimized script loading
@@ -92,9 +93,21 @@ export default function Script({
             }
         };
 
-        // Skip if already loaded
+        if (strategy === 'beforeInteractive') {
+            // Only external beforeInteractive scripts are emitted in SSR;
+            // never falsely fire onReady for an inline beforeInteractive script.
+            if (src && scriptId) {
+                loadedScripts.add(scriptId);
+            }
+            return;
+        }
+
+        // Skip if already loaded or currently in flight
         if (scriptId && loadedScripts.has(scriptId)) {
             notifyLoaded();
+            return;
+        }
+        if (scriptId && pendingScripts.has(scriptId)) {
             return;
         }
 
@@ -103,9 +116,12 @@ export default function Script({
 
         const loadScript = () => {
             // Re-check: a queued lazyOnload/idle callback may run after another
-            // instance already appended (and registered) this script id.
+            // instance already appended (or finished loading) this script id.
             if (scriptId && loadedScripts.has(scriptId)) {
                 notifyLoaded();
+                return;
+            }
+            if (scriptId && pendingScripts.has(scriptId)) {
                 return;
             }
 
@@ -118,13 +134,18 @@ export default function Script({
             if (src) {
                 script.src = src;
                 script.async = true;
+                if (scriptId) pendingScripts.add(scriptId);
 
                 script.onload = () => {
-                    if (scriptId) loadedScripts.add(scriptId);
+                    if (scriptId) {
+                        pendingScripts.delete(scriptId);
+                        loadedScripts.add(scriptId);
+                    }
                     onLoad?.();
                 };
 
                 script.onerror = () => {
+                    if (scriptId) pendingScripts.delete(scriptId);
                     onError?.();
                 };
             } else if (dangerouslySetInnerHTML) {
@@ -149,11 +170,6 @@ export default function Script({
         };
 
         switch (strategy) {
-            case 'beforeInteractive':
-                // Already handled during SSR, just mark as loaded
-                if (scriptId) loadedScripts.add(scriptId);
-                break;
-
             case 'afterInteractive':
                 // Load immediately after hydration
                 loadScript();

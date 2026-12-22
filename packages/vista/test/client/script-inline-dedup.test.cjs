@@ -333,3 +333,67 @@ test('lazyOnload skips appending when another instance already loaded the id', (
   assert.equal(dom.appended.length, 1, 'queued lazy callback must not double-append');
   assert.equal(readyCount, 2, 'queued lazy callback replays onReady instead of re-executing');
 });
+
+test('external src deduplicates while pending and clears pending on error for retry', () => {
+  const dom = createDom();
+  let loadCount = 0;
+  let errorCount = 0;
+
+  withBrowser(dom, () => {
+    const first = mount({
+      id: 'ext-pending-id',
+      src: 'https://cdn.example.test/sdk.js',
+      onLoad: () => { loadCount += 1; },
+      onError: () => { errorCount += 1; },
+    });
+    assert.equal(dom.appended.length, 1);
+
+    // Second mount before onload fires must NOT append a duplicate element.
+    const second = mount({
+      id: 'ext-pending-id',
+      src: 'https://cdn.example.test/sdk.js',
+      onLoad: () => { loadCount += 1; },
+    });
+    assert.equal(dom.appended.length, 1, 'in-flight external script must not double-append');
+
+    // Error clears pending state so a later retry can append again.
+    dom.appended[0].onerror();
+    assert.equal(errorCount, 1);
+    unmount(first);
+    unmount(second);
+
+    const retry = mount({
+      id: 'ext-pending-id',
+      src: 'https://cdn.example.test/sdk.js',
+      onLoad: () => { loadCount += 1; },
+    });
+    assert.equal(dom.appended.length, 2, 'retry after onerror must append a new element');
+    dom.appended[1].onload();
+    assert.equal(loadCount, 1);
+    unmount(retry);
+  });
+});
+
+test('inline beforeInteractive does not falsely fire onReady when id is already loaded', () => {
+  const dom = createDom();
+  let readyCount = 0;
+
+  withBrowser(dom, () => {
+    unmount(mount({
+      id: 'bi-inline-id',
+      dangerouslySetInnerHTML: { __html: '/* init */' },
+      onReady: () => { readyCount += 1; },
+    }));
+    assert.equal(readyCount, 1);
+
+    unmount(mount({
+      id: 'bi-inline-id',
+      strategy: 'beforeInteractive',
+      dangerouslySetInnerHTML: { __html: '/* beforeInteractive */' },
+      onReady: () => { readyCount += 1; },
+    }));
+  });
+
+  assert.equal(dom.appended.length, 1, 'inline beforeInteractive must not append a duplicate tag');
+  assert.equal(readyCount, 1, 'inline beforeInteractive must not falsely fire onReady');
+});
