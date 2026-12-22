@@ -90,11 +90,9 @@ function createLocalFont(options) {
     const configKey = JSON.stringify({
         sources: sources.map((s) => ({
             path: s.path,
-            weight: s.weight ?? String(weight),
+            weight: String(s.weight ?? weight),
             style: s.style ?? style,
         })),
-        weight: String(weight),
-        style,
         display,
         fallback,
         variable: variable ?? '',

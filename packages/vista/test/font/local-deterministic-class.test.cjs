@@ -133,9 +133,40 @@ describe('localFont deterministic class names (#293)', () => {
       weight: '400',
       style: 'normal',
     });
+    clearRegistry();
+    const fromArrayDefaults = render({
+      src: [{ path: './fonts/Same.woff2', weight: '700', style: 'italic' }],
+    });
+    clearRegistry();
+    const fromTopLevel = render({
+      src: './fonts/Same.woff2',
+      weight: '700',
+      style: 'italic',
+    });
 
     assert.equal(fromArray.className, fromString.className);
     assert.equal(fromArray.style.fontFamily, fromString.style.fontFamily);
+    assert.equal(fromArrayDefaults.className, fromTopLevel.className);
+    assert.equal(fromArrayDefaults.style.fontFamily, fromTopLevel.style.fontFamily);
+  });
+
+  it('normalises numeric and string weights identically', () => {
+    const stringWeight = render({
+      src: [{ path: './fonts/Num.woff2', weight: '400', style: 'normal' }],
+    });
+    clearRegistry();
+    const numericPerSource = render({
+      src: [{ path: './fonts/Num.woff2', weight: 400, style: 'normal' }],
+    });
+    clearRegistry();
+    const numericTopLevel = render({
+      src: './fonts/Num.woff2',
+      weight: 400,
+      style: 'normal',
+    });
+
+    assert.equal(numericPerSource.className, stringWeight.className);
+    assert.equal(numericTopLevel.className, stringWeight.className);
   });
 
   it('registry deduplicates repeat registrations of the same configuration', () => {
