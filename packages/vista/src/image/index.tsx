@@ -1,6 +1,6 @@
 'use client';
 
-import React, { forwardRef, useState, useCallback } from 'react';
+import React, { forwardRef, useState, useCallback, useRef } from 'react';
 import { getImgProps, getImageProps, ImageProps } from './get-img-props';
 import { resolveRuntimeImageConfig } from './image-config';
 import { defaultLoader } from './image-loader';
@@ -40,28 +40,30 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
 
     const [isLoaded, setIsLoaded] = useState(false);
     const [useDirectSrc, setUseDirectSrc] = useState(false);
+    const notifiedRef = useRef<{ img: HTMLImageElement; src: string } | null>(null);
+    const currentSrcKey = String(restProps.src || '');
 
-    // Combine refs
-    const setRefs = useCallback((node: HTMLImageElement | null) => {
-        if (node && node.complete && node.naturalWidth > 0) {
-            setIsLoaded(true);
+    const notifyLoadComplete = useCallback((
+        img: HTMLImageElement,
+        event?: React.SyntheticEvent<HTMLImageElement>
+    ) => {
+        if (
+            notifiedRef.current &&
+            notifiedRef.current.img === img &&
+            notifiedRef.current.src === currentSrcKey
+        ) {
+            return;
         }
-        if (typeof ref === 'function') {
-            ref(node);
-        } else if (ref) {
-            (ref as React.MutableRefObject<HTMLImageElement | null>).current = node;
-        }
-    }, [ref]);
-
-    // Handle image load complete
-    const handleLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
-        const img = event.currentTarget;
+        notifiedRef.current = { img, src: currentSrcKey };
         setIsLoaded(true);
 
         // The caller's onLoad is destructured out of `props` (so it is not forwarded
         // through `restProps`/`imgProps` and then overwritten here) and called here.
         if (typeof onLoad === 'function') {
-            onLoad(event);
+            const loadEvent =
+                event ??
+                ({ type: 'load', target: img, currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
+            onLoad(loadEvent);
         }
 
         if (onLoadingComplete) {
@@ -70,7 +72,24 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
                 naturalHeight: img.naturalHeight,
             });
         }
-    }, [onLoad, onLoadingComplete]);
+    }, [currentSrcKey, onLoad, onLoadingComplete]);
+
+    // Combine refs
+    const setRefs = useCallback((node: HTMLImageElement | null) => {
+        if (node && node.complete && node.naturalWidth > 0) {
+            notifyLoadComplete(node);
+        }
+        if (typeof ref === 'function') {
+            ref(node);
+        } else if (ref) {
+            (ref as React.MutableRefObject<HTMLImageElement | null>).current = node;
+        }
+    }, [notifyLoadComplete, ref]);
+
+    // Handle image load complete
+    const handleLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
+        notifyLoadComplete(event.currentTarget, event);
+    }, [notifyLoadComplete]);
 
     const handleError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
         if (!useDirectSrc) {
@@ -145,7 +164,8 @@ export const Image = forwardRef<HTMLImageElement, EnhancedImageProps>((props, re
                 <span
                     style={{
                         ...blurStyle,
-                        backgroundImage: `url("${blurDataURL}")`,
+                        backgroundImage: isLoaded ? 'none' : `url("${blurDataURL}")`,
+                        filter: isLoaded ? 'none' : blurStyle.filter,
                         opacity: isLoaded ? 0 : 1,
                         pointerEvents: 'none',
                     }}

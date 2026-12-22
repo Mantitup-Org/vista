@@ -30,26 +30,22 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
     const { placeholder, blurDataURL, fill, onLoad, onLoadingComplete, onError, priority, ...restProps } = props;
     const [isLoaded, setIsLoaded] = (0, react_1.useState)(false);
     const [useDirectSrc, setUseDirectSrc] = (0, react_1.useState)(false);
-    // Combine refs
-    const setRefs = (0, react_1.useCallback)((node) => {
-        if (node && node.complete && node.naturalWidth > 0) {
-            setIsLoaded(true);
+    const notifiedRef = (0, react_1.useRef)(null);
+    const currentSrcKey = String(restProps.src || '');
+    const notifyLoadComplete = (0, react_1.useCallback)((img, event) => {
+        if (notifiedRef.current &&
+            notifiedRef.current.img === img &&
+            notifiedRef.current.src === currentSrcKey) {
+            return;
         }
-        if (typeof ref === 'function') {
-            ref(node);
-        }
-        else if (ref) {
-            ref.current = node;
-        }
-    }, [ref]);
-    // Handle image load complete
-    const handleLoad = (0, react_1.useCallback)((event) => {
-        const img = event.currentTarget;
+        notifiedRef.current = { img, src: currentSrcKey };
         setIsLoaded(true);
         // The caller's onLoad is destructured out of `props` (so it is not forwarded
         // through `restProps`/`imgProps` and then overwritten here) and called here.
         if (typeof onLoad === 'function') {
-            onLoad(event);
+            const loadEvent = event ??
+                { type: 'load', target: img, currentTarget: img };
+            onLoad(loadEvent);
         }
         if (onLoadingComplete) {
             onLoadingComplete({
@@ -57,7 +53,23 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
                 naturalHeight: img.naturalHeight,
             });
         }
-    }, [onLoad, onLoadingComplete]);
+    }, [currentSrcKey, onLoad, onLoadingComplete]);
+    // Combine refs
+    const setRefs = (0, react_1.useCallback)((node) => {
+        if (node && node.complete && node.naturalWidth > 0) {
+            notifyLoadComplete(node);
+        }
+        if (typeof ref === 'function') {
+            ref(node);
+        }
+        else if (ref) {
+            ref.current = node;
+        }
+    }, [notifyLoadComplete, ref]);
+    // Handle image load complete
+    const handleLoad = (0, react_1.useCallback)((event) => {
+        notifyLoadComplete(event.currentTarget, event);
+    }, [notifyLoadComplete]);
     const handleError = (0, react_1.useCallback)((event) => {
         if (!useDirectSrc) {
             // If optimizer endpoint fails (common on static hosts), fall back to raw src.
@@ -102,7 +114,8 @@ exports.Image = (0, react_1.forwardRef)((props, ref) => {
                     height: imgProps.height,
                 }, children: [(0, jsx_runtime_1.jsx)("span", { style: {
                         ...blurStyle,
-                        backgroundImage: `url("${blurDataURL}")`,
+                        backgroundImage: isLoaded ? 'none' : `url("${blurDataURL}")`,
+                        filter: isLoaded ? 'none' : blurStyle.filter,
                         opacity: isLoaded ? 0 : 1,
                         pointerEvents: 'none',
                     }, "aria-hidden": "true" }), imageElement] }));

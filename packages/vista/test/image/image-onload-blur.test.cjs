@@ -44,6 +44,13 @@ function createHarness() {
       };
       return [state[idx], setState];
     },
+    useRef(initial) {
+      const idx = cursor++;
+      if (!(idx in state)) {
+        state[idx] = { current: initial };
+      }
+      return state[idx];
+    },
     useCallback(fn) {
       cursor++;
       return fn;
@@ -134,8 +141,32 @@ test('#224: blur Image keeps wrapper and <img> slot stable across load and fires
   assert.equal(overlayAfter.type, 'span');
   assert.equal(overlayAfter.props.style.opacity, 0);
   assert.equal(overlayAfter.props.style.pointerEvents, 'none');
+  assert.equal(overlayAfter.props.style.backgroundImage, 'none');
   assert.equal(imgAfter.type, 'img', '<img> must remain at child index 1 after load');
   assert.equal(imgAfter.props.style.opacity, 1);
+});
+
+test('#224: cached complete image fires onLoad and onLoadingComplete once without double-firing', () => {
+  const h = createHarness();
+  const loadEvents = [];
+  const completeEvents = [];
+  const props = {
+    src: '/cached.png',
+    alt: 'cached',
+    width: 16,
+    height: 16,
+    onLoad: (e) => loadEvents.push(e),
+    onLoadingComplete: (info) => completeEvents.push(info),
+  };
+
+  const el = h.render(props);
+  const cachedNode = { complete: true, naturalWidth: 32, naturalHeight: 24 };
+  el.props.ref(cachedNode);
+  el.props.onLoad({ type: 'load', target: cachedNode, currentTarget: cachedNode });
+
+  assert.equal(loadEvents.length, 1);
+  assert.equal(loadEvents[0].currentTarget, cachedNode);
+  assert.deepEqual(completeEvents, [{ naturalWidth: 32, naturalHeight: 24 }]);
 });
 
 test('#224: blur placeholder without blurDataURL stays unwrapped and still forwards onLoad', () => {
