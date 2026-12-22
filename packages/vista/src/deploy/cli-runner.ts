@@ -4,12 +4,14 @@ import type { CliRunResult } from './types';
 
 /**
  * Tokens handed to `cmd.exe /c` are wrapped in double quotes, which makes most
- * metacharacters literal to cmd. These remain dangerous even inside quotes:
- * `"` ends the quoting, `%` runs variable expansion, `!` expands when delayed
- * expansion is enabled, CR/LF inject a second command line, and NUL truncates.
+ * metacharacters literal to cmd. However, `.cmd`/`.bat` shims commonly expand
+ * `%*`/`%1` unquoted inside their own command lines, where cmd.exe reparses
+ * them: `"` ends quoting, `%` runs variable expansion, `!` expands under
+ * delayed expansion, `&|<>^()` act as command/pipe/redirection/escape/group
+ * metacharacters, CR/LF inject a second command line, and NUL truncates.
  * Anything matching this pattern is rejected (fail closed) rather than escaped.
  */
-const WINDOWS_CMD_UNSAFE = /["%!\u0000\r\n]/;
+const WINDOWS_CMD_UNSAFE = /["%!&|<>^()\u0000\r\n]/;
 
 const WINDOWS_SHELL_SHIM = /\.(?:cmd|bat)$/i;
 
@@ -49,11 +51,17 @@ function parseCommand(command: string): { bin: string; args: string[] } {
  * Returns the first match (on Windows this is the PATHEXT winner, e.g. a
  * `.cmd` shim installed by npm) or undefined when the CLI is not on PATH.
  */
-function resolveExecutable(bin: string): string | undefined {
+function resolveExecutable(
+  bin: string,
+  env?: NodeJS.ProcessEnv,
+  cwd?: string
+): string | undefined {
   const which = process.platform === 'win32' ? 'where' : 'which';
   const result = spawnSync(which, [bin], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
+    env,
+    cwd,
   });
   if (result.status !== 0 || typeof result.stdout !== 'string') return undefined;
   const first = result.stdout
@@ -106,12 +114,13 @@ export function runCliCommand(
   }
 
   const { bin, args } = parseCommand(command);
+  const env = { ...process.env, ...(options.env ?? {}) };
   const isWindows = process.platform === 'win32';
-  // On Windows `where` also tells us *what* the name resolves to, which is what
-  // decides whether a shell shim is required.
-  const resolved = isWindows ? resolveExecutable(bin) : undefined;
+  // Resolve against the merged env/cwd so a CLI found only via options.env.PATH
+  // works consistently and Windows shims match the child's PATH.
+  const resolved = resolveExecutable(bin, env, options.cwd);
 
-  if (isWindows ? resolved === undefined : !isCliAvailable(bin)) {
+  if (resolved === undefined) {
     return {
       ok: false,
       stdout: '',
@@ -121,7 +130,6 @@ export function runCliCommand(
     };
   }
 
-  const env = { ...process.env, ...(options.env ?? {}) };
   let result: ReturnType<typeof spawnSync>;
 
   if (isWindows && resolved !== undefined && isWindowsShellShim(resolved, bin)) {
@@ -176,7 +184,8 @@ export function runCliCommand(
     stderr = existing ? `${existing}\n${detail}` : detail;
     // `missingCli` keeps its documented meaning: the CLI is not on PATH. Only
     // claim that when the binary genuinely cannot be resolved right now.
-    missingCli = spawnError.code === 'ENOENT' && resolveExecutable(bin) === undefined;
+    missingCli =
+      spawnError.code === 'ENOENT' && resolveExecutable(bin, env, options.cwd) === undefined;
   }
 
   return {

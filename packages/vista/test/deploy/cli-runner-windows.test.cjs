@@ -56,11 +56,31 @@ test('#221: .cmd shim preserves quoted argument boundaries with spaces', { skip:
 test('#221: unsafe cmd.exe metacharacters fail closed without executing', { skip: !IS_WIN }, () => {
   withTempDir((dir) => {
     fs.writeFileSync(path.join(dir, 'vista-safe-probe.cmd'), '@echo off\r\necho SHOULD_NOT_RUN\r\n');
-    const res = runner.runCliCommand('vista-safe-probe %PATH%', { cwd: dir });
-    assert.equal(res.ok, false);
-    assert.match(res.stderr, /Refusing to run|cannot be safely quoted/i);
-    assert.doesNotMatch(res.stdout, /SHOULD_NOT_RUN/);
+    for (const arg of ['%PATH%', 'x&echo PWNED', 'x|echo PWNED', 'x<in', 'x>out', 'x^y', '(x)']) {
+      const res = runner.runCliCommand(`vista-safe-probe "${arg}"`, { cwd: dir });
+      assert.equal(res.ok, false, `expected refusal for ${arg}, got: ${JSON.stringify(res)}`);
+      assert.match(res.stderr, /Refusing to run|cannot be safely quoted/i);
+      assert.doesNotMatch(res.stdout, /SHOULD_NOT_RUN|PWNED/);
+    }
   });
+});
+
+test('#221: options.env.PATH resolves .cmd shim without mutating process.env.PATH', { skip: !IS_WIN }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vista-cli-env-'));
+  const origPath = process.env.PATH;
+  try {
+    fs.writeFileSync(path.join(dir, 'vista-env-probe.cmd'), '@echo off\r\necho ENV_PATH_OK\r\n');
+    const res = runner.runCliCommand('vista-env-probe', {
+      cwd: os.tmpdir(),
+      env: { PATH: dir + path.delimiter + origPath },
+    });
+    assert.equal(res.ok, true, `expected ok=true, got: ${JSON.stringify(res)}`);
+    assert.equal(res.missingCli, false);
+    assert.match(res.stdout, /ENV_PATH_OK/);
+    assert.equal(process.env.PATH, origPath);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('#221: missing CLI returns missingCli=true and non-empty diagnostic', () => {
