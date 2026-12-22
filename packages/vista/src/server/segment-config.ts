@@ -183,7 +183,7 @@ function extractRawExportValue(source: string, exportName: SegmentConfigExportNa
   // `// export const revalidate = 3600;` must never win over the active export.
   const strippedSource = stripCommentsPreservingStrings(source);
   const exportPattern = new RegExp(
-    `^\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`,
+    `(?:^|;)\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`,
     'm'
   );
   const match = strippedSource.match(exportPattern);

@@ -129,7 +129,7 @@ function extractRawExportValue(source, exportName) {
     // Strip comments but keep strings and line structure: a commented-out
     // `// export const revalidate = 3600;` must never win over the active export.
     const strippedSource = stripCommentsPreservingStrings(source);
-    const exportPattern = new RegExp(`^\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`, 'm');
+    const exportPattern = new RegExp(`(?:^|;)\\s*export\\s+const\\s+${exportName}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`, 'm');
     const match = strippedSource.match(exportPattern);
     return match?.[1]?.trim() ?? null;
 }

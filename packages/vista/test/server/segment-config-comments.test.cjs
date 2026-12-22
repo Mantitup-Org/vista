@@ -119,3 +119,13 @@ test('use client / use server directives still detected after leading comments',
   ].join('\n');
   assert.equal(hasUseServerDirective(serverSource), true);
 });
+
+test('multiple semicolon-separated exports on one line are all parsed', () => {
+  const source = 'export const maxDuration = 5; export const revalidate = 0;';
+
+  const { config, issues } = parseSegmentConfig(source, 'page.tsx');
+  assert.equal(config.maxDuration, 5);
+  assert.equal(config.revalidate, 0);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(getSegmentConfigExportNames(source), ['revalidate', 'maxDuration']);
+});
