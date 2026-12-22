@@ -31,7 +31,6 @@ exports.createLocalFont = createLocalFont;
 const registry_1 = require("./registry");
 const constants_1 = require("../constants");
 // ─── Helpers ───────────────────────────────────────────────────────────────
-let _counter = 0;
 function hashName(name) {
     let h = 0x811c9dc5;
     for (let i = 0; i < name.length; i++) {
@@ -84,9 +83,24 @@ function createLocalFont(options) {
     const { src, weight = '400', style = 'normal', display = 'swap', fallback = ['system-ui', 'sans-serif'], variable, declarations = [], } = options;
     // Normalise sources
     const sources = typeof src === 'string' ? [{ path: src, weight: String(weight), style }] : src;
-    // Generate a unique family name
-    _counter++;
-    const familyName = `${constants_1.LOCAL_FONT_PREFIX}${hashName(sources.map((s) => s.path).join('|') + _counter)}`;
+    // Derive a deterministic family name from the full, normalised configuration.
+    // Every field that can influence the generated CSS is included so that equal
+    // configurations always yield equal class names — across SSR requests, across
+    // registration orders, and on a fresh client during hydration (#293).
+    const configKey = JSON.stringify({
+        sources: sources.map((s) => ({
+            path: s.path,
+            weight: s.weight ?? String(weight),
+            style: s.style ?? style,
+        })),
+        weight: String(weight),
+        style,
+        display,
+        fallback,
+        variable: variable ?? '',
+        declarations: declarations.map((d) => ({ prop: d.prop, value: d.value })),
+    });
+    const familyName = `${constants_1.LOCAL_FONT_PREFIX}${hashName(configKey)}`;
     const className = `__font_${hashName(familyName)}`;
     const variableName = variable || `--font-local-${hashName(familyName)}`;
     const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;

@@ -32,8 +32,6 @@ import { LOCAL_FONT_PREFIX } from '../constants';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
-let _counter = 0;
-
 function hashName(name: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < name.length; i++) {
@@ -101,9 +99,24 @@ export function createLocalFont(options: LocalFontOptions): FontResult {
   const sources: FontSource[] =
     typeof src === 'string' ? [{ path: src, weight: String(weight), style }] : src;
 
-  // Generate a unique family name
-  _counter++;
-  const familyName = `${LOCAL_FONT_PREFIX}${hashName(sources.map((s) => s.path).join('|') + _counter)}`;
+  // Derive a deterministic family name from the full, normalised configuration.
+  // Every field that can influence the generated CSS is included so that equal
+  // configurations always yield equal class names — across SSR requests, across
+  // registration orders, and on a fresh client during hydration (#293).
+  const configKey = JSON.stringify({
+    sources: sources.map((s) => ({
+      path: s.path,
+      weight: s.weight ?? String(weight),
+      style: s.style ?? style,
+    })),
+    weight: String(weight),
+    style,
+    display,
+    fallback,
+    variable: variable ?? '',
+    declarations: declarations.map((d) => ({ prop: d.prop, value: d.value })),
+  });
+  const familyName = `${LOCAL_FONT_PREFIX}${hashName(configKey)}`;
   const className = `__font_${hashName(familyName)}`;
   const variableName = variable || `--font-local-${hashName(familyName)}`;
   const fontFamilyValue = `'${familyName}', ${fallback.join(', ')}`;
