@@ -277,6 +277,14 @@ exports.Link = react_1.default.forwardRef(({ href, as, replace, scroll = true, s
             return; // non-self target: browser handles frame/window
         if (props.download != null && props.download !== false)
             return; // download attribute: browser handles download
+        // legacyBehavior: `target` / `download` may sit on the child anchor instead of on Link,
+        // so read them from the element that was actually clicked.
+        const anchor = e.currentTarget;
+        const anchorTarget = anchor?.getAttribute?.('target');
+        if (anchorTarget && anchorTarget !== '_self')
+            return;
+        if (anchor?.hasAttribute?.('download'))
+            return;
         if (!href)
             return;
         if (!internal)
