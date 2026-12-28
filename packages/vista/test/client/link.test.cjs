@@ -122,6 +122,58 @@ test('Link with legacyBehavior renders the child anchor instead of nesting ancho
   assert(html.includes('class="nav"'));
 });
 
+// Renders <Link> around `child`, clicks the resulting anchor, and reports whether the
+// router took over. `domAttrs` are the attributes present on the rendered DOM anchor.
+function clickLegacyChild(childProps, domAttrs = childProps) {
+  let anchorProps;
+  function Capture(props) {
+    anchorProps = props;
+    return React.createElement('a', { href: props.href }, 'Report');
+  }
+  const pushes = [];
+  const router = { pathname: '/inbox', push: (url) => pushes.push(url), replace() {}, prefetch() {} };
+  ReactDOMServer.renderToString(
+    React.createElement(
+      RouterContext.Provider,
+      { value: router },
+      React.createElement(
+        Link,
+        { href: '/report.csv', prefetch: false, legacyBehavior: true },
+        React.createElement(Capture, childProps)
+      )
+    )
+  );
+  const event = {
+    button: 0,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    currentTarget: {
+      hasAttribute: (name) => name in domAttrs,
+      getAttribute: (name) => (name in domAttrs ? String(domAttrs[name]) : null),
+    },
+  };
+  anchorProps.onClick(event);
+  return { prevented: event.defaultPrevented, pushes };
+}
+
+test('legacyBehavior leaves downloads and named targets on the child to the browser (#309)', () => {
+  const native = { prevented: false, pushes: [] };
+  assert.deepEqual(clickLegacyChild({ download: 'file.csv' }), native);
+  assert.deepEqual(clickLegacyChild({ download: true }, { download: '' }), native);
+  assert.deepEqual(clickLegacyChild({ target: 'preview' }), native);
+  assert.deepEqual(clickLegacyChild({ target: '_blank' }), native);
+});
+
+test('legacyBehavior still routes plain, _self and download={false} children (#309)', () => {
+  const routed = { prevented: true, pushes: ['/report.csv'] };
+  assert.deepEqual(clickLegacyChild({}), routed);
+  assert.deepEqual(clickLegacyChild({ target: '_self' }), routed);
+  // React omits the attribute entirely for download={false}.
+  assert.deepEqual(clickLegacyChild({ download: false }, {}), routed);
+});
+
 test('useIsActive reads the RSC router pathname and tolerates trailing slashes', () => {
   function Probe() {
     return React.createElement('span', null, useIsActive('/docs') ? 'active' : 'inactive');
