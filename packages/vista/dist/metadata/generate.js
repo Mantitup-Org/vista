@@ -372,6 +372,14 @@ function generateVerificationMeta(verification) {
             elements.push((0, jsx_runtime_1.jsx)("meta", { name: "msvalidate.01", content: value }, `msvalidate.01-${index}`));
         });
     }
+    if (verification.other) {
+        Object.entries(verification.other).forEach(([name, value]) => {
+            const values = Array.isArray(value) ? value : [value];
+            values.forEach((entry, index) => {
+                elements.push((0, jsx_runtime_1.jsx)("meta", { name: name, content: entry }, `verification-other-${name}-${index}`));
+            });
+        });
+    }
     return elements;
 }
 function generateAlternateLinks(alternates, base) {

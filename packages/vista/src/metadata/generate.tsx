@@ -546,6 +546,17 @@ function generateVerificationMeta(
     });
   }
 
+  if (verification.other) {
+    Object.entries(verification.other).forEach(([name, value]) => {
+      const values = Array.isArray(value) ? value : [value];
+      values.forEach((entry, index) => {
+        elements.push(
+          <meta key={`verification-other-${name}-${index}`} name={name} content={entry} />
+        );
+      });
+    });
+  }
+
   return elements;
 }
 

@@ -59,6 +59,30 @@ describe('generateMetadataHtml', () => {
     assert.match(html, /rel="canonical" href="https:\/\/example.com\/docs"/);
   });
 
+  it('emits verification.other tags, including repeated values (#313)', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      verification: {
+        google: 'G',
+        other: { 'example-owner': ['A', 'B'], 'facebook-domain-verification': 'fb' },
+      },
+    });
+    assert.match(html, /name="google-site-verification" content="G"/);
+    assert.match(html, /name="example-owner" content="A"/);
+    assert.match(html, /name="example-owner" content="B"/);
+    assert.match(html, /name="facebook-domain-verification" content="fb"/);
+  });
+
+  it('keeps verification.other and top-level other when both use the same name (#313)', () => {
+    const { generateMetadataHtml } = require(generatePath);
+    const html = generateMetadataHtml({
+      verification: { other: { owner: 'from-verification' } },
+      other: { owner: 'from-other' },
+    });
+    assert.match(html, /name="owner" content="from-verification"/);
+    assert.match(html, /name="owner" content="from-other"/);
+  });
+
   it('formats child page string title with parent template', () => {
     const { generateMetadataHtml } = require(generatePath);
     const html = generateMetadataHtml(
